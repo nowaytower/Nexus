@@ -1473,8 +1473,6 @@ body,
   position: absolute;
   inset: 56px 0 0 0;
   background: rgba(255, 255, 255, 0.84);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
   padding: 16px 12px;
   display: flex;
   flex-direction: column;
@@ -1939,8 +1937,6 @@ body,
   padding: 0;
   overflow: hidden;
   background: var(--stage-bg);
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
   display: flex;
   align-items: stretch;
   justify-content: stretch;
@@ -10027,8 +10023,6 @@ body,
   background: rgba(255, 255, 255, 0.96);
   border: 1px solid rgba(15, 23, 42, 0.1);
   box-shadow: 0 6px 20px rgba(15, 23, 42, 0.12);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -12712,8 +12706,6 @@ body.wx-col-resizing * {
   background: var(--glass-surface);
   border: 1px solid var(--glass-border);
   box-shadow: var(--glass-shadow);
-  backdrop-filter: blur(var(--glass-blur, 28px)) saturate(var(--glass-sat, 180%));
-  -webkit-backdrop-filter: blur(var(--glass-blur, 28px)) saturate(var(--glass-sat, 180%));
 }
 
 .wx-desktop .wx-middle-col {
@@ -12783,8 +12775,6 @@ body.wx-col-resizing * {
 .wx-desktop .wx-stage-header,
 .wx-desktop .wx-search-bar {
   background: var(--lg-item-bg);
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
 }
 
 .wx-desktop .wx-btn,
@@ -12814,8 +12804,6 @@ body.wx-col-resizing * {
 }
 
 .wx-desktop > .inline-modal {
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
   background: rgba(15, 23, 42, 0.24);
   z-index: 40;
 }
@@ -12826,8 +12814,6 @@ body.wx-col-resizing * {
   border: 1px solid var(--glass-border);
   border-radius: 20px;
   box-shadow: var(--glass-modal-shadow);
-  backdrop-filter: blur(calc(var(--glass-blur, 28px) + 6px)) saturate(var(--glass-sat, 180%));
-  -webkit-backdrop-filter: blur(calc(var(--glass-blur, 28px) + 6px)) saturate(var(--glass-sat, 180%));
 }
 
 .wx-desktop .wx-plus-menu {
@@ -12864,7 +12850,6 @@ body.wx-col-resizing * {
 }
 
 [data-lg-goo="true"] > .lg-lens-layer {
-  filter: url(#lg-goo-filter);
 }
 
 .lg-lens,
@@ -12877,7 +12862,6 @@ body.wx-col-resizing * {
   border: 1px solid var(--lg-lens-border);
   box-shadow: var(--lg-lens-shadow);
   transform-origin: center center;
-  will-change: transform, opacity;
 }
 
 .glass-seg-pill .lg-lens,
@@ -12907,7 +12891,6 @@ body.wx-col-resizing * {
 [data-lg-lens-axis] .wx-rail-icon,
 [data-lg-lens-axis] .settings-nav-dot {
   transition: transform 90ms linear;
-  will-change: transform;
 }
 
 :root[data-density="compact"] .wx-desktop .wx-rail {
@@ -12976,14 +12959,10 @@ body.wx-col-resizing * {
 :root[data-platform="windows"] .wx-desktop .wx-stage,
 :root[data-platform="windows"] .wx-desktop .glass-topbar,
 :root[data-platform="windows"] .wx-desktop .glass-split-left-card {
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
 }
 
 :root[data-platform="windows"] .wx-desktop > .inline-modal .modal-card,
 :root[data-platform="windows"] .wx-desktop .wx-plus-menu {
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
 }
 
 :root[data-perf-mode="true"] .wx-desktop .wx-rail,
@@ -12996,8 +12975,6 @@ body.wx-col-resizing * {
 :root[data-perf-mode="true"] .wx-desktop .glass-split-left-card,
 :root[data-perf-mode="true"] .wx-desktop > .inline-modal .modal-card,
 :root[data-perf-mode="true"] .wx-desktop .wx-plus-menu {
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
   box-shadow: none !important;
 }
 
@@ -13826,8 +13803,6 @@ body.wx-col-resizing * {
   padding: 0 !important;
   border-width: 0 !important;
   box-shadow: none !important;
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
   opacity: 0 !important;
   overflow: hidden !important;
   pointer-events: none !important;
@@ -14123,8 +14098,6 @@ body.wx-col-resizing * {
 
 :root[data-perf-mode="true"] .wx-desktop .glass-topbar,
 :root[data-perf-mode="true"] .wx-desktop .glass-split-left-card {
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
   box-shadow: none !important;
 }
 
@@ -14183,8 +14156,6 @@ body.wx-col-resizing * {
 
 .wx-mobile .lg-blobs-mobile .lg-blob {
   animation: none;
-  will-change: auto;
-  filter: blur(68px);
 }
 
 .wx-mobile > *:not(.lg-blobs):not(.inline-modal):not(.wx-top-toast):not(.mobile-bottom-nav) {
@@ -14203,8 +14174,6 @@ body.wx-col-resizing * {
   background: var(--glass-surface);
   border: 1px solid var(--glass-border);
   box-shadow: var(--glass-shadow);
-  backdrop-filter: blur(var(--lg-mob-blur)) saturate(165%);
-  -webkit-backdrop-filter: blur(var(--lg-mob-blur)) saturate(165%);
 }
 
 .wx-mobile .mobile-sort-btn {
@@ -14240,8 +14209,6 @@ body.wx-col-resizing * {
   background: var(--glass-surface);
   border: 1px solid var(--glass-border);
   box-shadow: var(--glass-shadow);
-  backdrop-filter: blur(var(--lg-mob-blur)) saturate(165%);
-  -webkit-backdrop-filter: blur(var(--lg-mob-blur)) saturate(165%);
   flex-shrink: 0;
 }
 
@@ -14399,8 +14366,6 @@ body.wx-col-resizing * {
   border: 1px solid var(--glass-border);
   border-top: 1px solid var(--glass-border);
   box-shadow: var(--glass-shadow);
-  backdrop-filter: blur(var(--lg-mob-blur)) saturate(175%);
-  -webkit-backdrop-filter: blur(var(--lg-mob-blur)) saturate(175%);
 }
 
 .wx-mobile .mobile-bottom-nav .lg-lens,
@@ -14436,8 +14401,6 @@ body.wx-col-resizing * {
 .wx-mobile .wx-mob-group-header {
   background: var(--glass-surface);
   border-bottom: 1px solid var(--glass-border);
-  backdrop-filter: blur(var(--lg-mob-blur)) saturate(165%);
-  -webkit-backdrop-filter: blur(var(--lg-mob-blur)) saturate(165%);
 }
 
 .wx-mobile .group-msg.assistant .group-bubble {
@@ -14463,8 +14426,6 @@ body.wx-col-resizing * {
   background: var(--glass-surface);
   border: 1px solid var(--glass-border);
   box-shadow: var(--glass-shadow);
-  backdrop-filter: blur(var(--lg-mob-blur)) saturate(170%);
-  -webkit-backdrop-filter: blur(var(--lg-mob-blur)) saturate(170%);
 }
 
 .wx-mobile .direct-fullscreen-overlay .group-composer {
@@ -14495,8 +14456,6 @@ body.wx-col-resizing * {
 :root.ios-kb-open .wx-mobile .wx-mob-chat-header,
 :root.ios-kb-open .wx-mobile .wx-mob-group-header,
 :root.ios-kb-open .wx-mobile .group-composer {
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
   background: var(--glass-surface-strong);
 }
 
@@ -14516,8 +14475,6 @@ body.wx-col-resizing * {
   overflow: hidden;
   padding: 0;
   background: rgba(9, 13, 26, 0.34);
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
 }
 
 .wx-mobile .inline-modal:not(.direct-fullscreen-overlay) .modal-card {
@@ -14532,8 +14489,6 @@ body.wx-col-resizing * {
   border: 1px solid var(--glass-border);
   border-bottom: none;
   box-shadow: var(--glass-modal-shadow);
-  backdrop-filter: blur(var(--lg-mob-blur)) saturate(175%);
-  -webkit-backdrop-filter: blur(var(--lg-mob-blur)) saturate(175%);
   padding-top: 22px;
   padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 16px);
 }
@@ -14543,8 +14498,6 @@ body.wx-col-resizing * {
 }
 
 :root[data-platform="android"] .wx-mobile .inline-modal:not(.direct-fullscreen-overlay) .modal-card {
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
   background: rgba(255, 255, 255, 0.98);
 }
 
@@ -14582,8 +14535,6 @@ body.wx-col-resizing * {
   border-radius: 16px;
   padding: 6px;
   box-shadow: var(--glass-modal-shadow);
-  backdrop-filter: blur(var(--lg-mob-blur)) saturate(170%);
-  -webkit-backdrop-filter: blur(var(--lg-mob-blur)) saturate(170%);
 }
 
 .wx-mobile .mobile-quick-item {
@@ -14619,8 +14570,6 @@ body.wx-col-resizing * {
 :root[data-perf-mode="true"] .wx-mobile .group-composer,
 :root[data-perf-mode="true"] .wx-mobile .mobile-quick-menu,
 :root[data-perf-mode="true"] .wx-mobile .inline-modal:not(.direct-fullscreen-overlay) .modal-card {
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
   background: var(--glass-surface-strong);
 }
 
@@ -14642,8 +14591,6 @@ body.wx-col-resizing * {
   padding: 10px 8px !important;
   border: 1px solid var(--glass-border) !important;
   box-shadow: var(--glass-shadow);
-  backdrop-filter: blur(var(--glass-blur, 28px)) saturate(var(--glass-sat, 180%));
-  -webkit-backdrop-filter: blur(var(--glass-blur, 28px)) saturate(var(--glass-sat, 180%));
   opacity: 1 !important;
   pointer-events: auto !important;
   margin-right: 0 !important;
@@ -14714,8 +14661,6 @@ body.wx-split-dragging {
   border-radius: 999px;
   border: 1px solid var(--glass-border);
   background: var(--glass-bg, rgba(255, 255, 255, 0.78));
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
   color: var(--muted);
   display: flex;
   align-items: center;
@@ -14743,8 +14688,6 @@ body.wx-split-dragging {
 }
 
 :root[data-perf-mode="true"] .wx-seam-toggle-btn {
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
   box-shadow: none !important;
 }
 
@@ -15569,4 +15512,849 @@ body.wx-split-dragging {
   font-size: 10.5px;
   color: #94a3b8;
   white-space: nowrap;
+}
+
+/* ==========================================================================
+   Solid-surface design system (2026)
+   Flat three-layer material, one-pixel borders, restrained radius and zero
+   backdrop blur. Every surface is opaque except the modal scrim.
+   ========================================================================== */
+:root {
+  --maam-rail: #f4f5f7;
+  --maam-list: #f9fafb;
+  --maam-surface: #ffffff;
+  --maam-subtle: #f3f4f6;
+  --maam-hover: #eef0f3;
+  --maam-border: #e5e7eb;
+  --maam-border-strong: #d1d5db;
+  --maam-text: #111827;
+  --maam-text-secondary: #4b5563;
+  --maam-text-muted: #6b7280;
+  --maam-accent: var(--primary, #4f46e5);
+  --maam-accent-soft: var(--primary-soft, #eef2ff);
+  --maam-accent-border: #c7d2fe;
+  --maam-mask: rgba(15, 23, 42, 0.35);
+  --maam-radius-sm: 6px;
+  --maam-radius-md: 8px;
+  --maam-radius-lg: 10px;
+  --rail-bg: var(--maam-rail);
+  --rail-hover: var(--maam-hover);
+  --rail-active: var(--maam-accent-soft);
+  --list-bg: var(--maam-surface);
+  --stage-bg: var(--maam-surface);
+  --card-hover: var(--maam-subtle);
+  --card-active: var(--maam-accent-soft);
+  --card-active-border: var(--maam-accent-border);
+  --border: var(--maam-border);
+  --border-strong: var(--maam-border-strong);
+  --text-main: var(--maam-text);
+  --text-sub: var(--maam-text-secondary);
+  --text-muted: var(--maam-text-muted);
+  --bg: var(--maam-surface);
+  --bg-soft: var(--maam-subtle);
+  --surface: var(--maam-surface);
+  --panel-bg: var(--maam-surface);
+}
+
+:root[data-theme="dark"] {
+  --maam-rail: #111827;
+  --maam-list: #151d2a;
+  --maam-surface: #1b2433;
+  --maam-subtle: #232e40;
+  --maam-hover: #2a3548;
+  --maam-border: #303c50;
+  --maam-border-strong: #435168;
+  --maam-text: #f3f4f6;
+  --maam-text-secondary: #c3cad6;
+  --maam-text-muted: #94a3b8;
+  --maam-accent-soft: color-mix(in srgb, var(--maam-accent) 18%, var(--maam-surface));
+  --maam-accent-border: color-mix(in srgb, var(--maam-accent) 48%, var(--maam-border));
+  --maam-mask: rgba(2, 6, 23, 0.58);
+  --rail-bg: var(--maam-rail);
+  --rail-hover: var(--maam-hover);
+  --rail-active: var(--maam-accent-soft);
+  --list-bg: var(--maam-list);
+  --stage-bg: var(--maam-surface);
+  --card-hover: var(--maam-hover);
+  --card-active: var(--maam-accent-soft);
+  --card-active-border: var(--maam-accent-border);
+  --border: var(--maam-border);
+  --border-strong: var(--maam-border-strong);
+  --text-main: var(--maam-text);
+  --text-sub: var(--maam-text-secondary);
+  --text-muted: var(--maam-text-muted);
+  --bg: var(--maam-surface);
+  --bg-soft: var(--maam-subtle);
+  --surface: var(--maam-surface);
+  --panel-bg: var(--maam-surface);
+}
+
+html[data-platform="windows"],
+html[data-platform="windows"] body,
+html[data-platform="windows"] #app {
+  background: transparent !important;
+}
+
+body {
+  font-family: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  color: var(--maam-text);
+}
+
+.desktop-shell.wx-desktop {
+  --wx-rail-bg: var(--maam-rail);
+  --wx-rail-active: var(--maam-accent);
+  --wx-list-bg: var(--maam-list);
+  --wx-list-hover: var(--maam-hover);
+  --wx-list-active: var(--maam-accent-soft);
+  --wx-stage-bg: var(--maam-surface);
+  --wx-header-bg: var(--maam-surface);
+  --wx-drawer-bg: var(--maam-surface);
+  --wx-composer-bg: var(--maam-list);
+  --wx-card-bg: var(--maam-surface);
+  --wx-input-bg: var(--maam-surface);
+  --wx-border: var(--maam-border);
+  --wx-accent: var(--maam-accent);
+  --wx-accent-hover: var(--primary-hover, #4338ca);
+  --wx-text: var(--maam-text);
+  --wx-text-sub: var(--maam-text-secondary);
+  --wx-text-muted: var(--maam-text-muted);
+  --lg-item-bg: var(--maam-subtle);
+  --lg-item-hover: var(--maam-hover);
+  --lg-lens-bg: transparent;
+  --lg-lens-border: transparent;
+  --glass-surface: var(--maam-surface);
+  --glass-surface-strong: var(--maam-surface);
+  --glass-border: var(--maam-border);
+  --glass-inner-border: var(--maam-border);
+  --glass-shadow: none;
+  --glass-modal-shadow: none;
+  --glass-highlight: none;
+  width: 100vw;
+  height: 100vh;
+  min-width: 0;
+  padding: 0 !important;
+  gap: 0 !important;
+  flex-direction: column;
+  overflow: hidden;
+  isolation: isolate;
+  background: var(--maam-surface) !important;
+}
+
+:root[data-platform="windows"] .desktop-shell.wx-desktop {
+  clip-path: url(#maam-window-squircle);
+}
+
+.desktop-shell.wx-desktop .lg-blobs {
+  display: none !important;
+}
+
+/* One shared rule removes decorative depth and GPU-composited blur. */
+.desktop-shell.wx-desktop *,
+.desktop-shell.wx-desktop *::before,
+.desktop-shell.wx-desktop *::after,
+.wx-mobile *,
+.wx-mobile *::before,
+.wx-mobile *::after {
+  box-shadow: none !important;
+  text-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+.desktop-shell button,
+.desktop-shell input,
+.desktop-shell select,
+.desktop-shell textarea {
+  border-radius: var(--maam-radius-sm);
+}
+
+.desktop-shell :is(button, input, select, textarea, a):focus-visible,
+.wx-mobile :is(button, input, select, textarea, a):focus-visible {
+  outline: 2px solid var(--maam-accent);
+  outline-offset: 2px;
+}
+
+/* Three continuous flat layers: rail / list / work surface. */
+.desktop-shell .wx-workspace-body {
+  gap: 0 !important;
+  background: var(--maam-surface) !important;
+}
+
+.desktop-shell .wx-rail {
+  width: var(--wx-rail-w, 64px);
+  padding: 8px 6px 10px !important;
+  gap: 6px !important;
+  background: var(--maam-rail) !important;
+  border-right: 1px solid var(--maam-border) !important;
+  border-radius: 0 !important;
+}
+
+.desktop-shell .wx-rail-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: var(--maam-radius-md) !important;
+  color: var(--maam-text-secondary) !important;
+  background: transparent !important;
+}
+
+.desktop-shell .wx-rail-btn:hover {
+  background: var(--maam-hover) !important;
+  color: var(--maam-text) !important;
+}
+
+.desktop-shell .wx-rail-btn.active {
+  background: var(--maam-accent-soft) !important;
+  color: var(--maam-accent) !important;
+}
+
+.desktop-shell .wx-middle-col,
+.desktop-shell .wx-split-social-list-col {
+  background: var(--maam-list) !important;
+  border-right: 1px solid var(--maam-border) !important;
+  border-radius: 0 !important;
+}
+
+.desktop-shell .wx-search-bar {
+  height: 48px;
+  flex-basis: 48px;
+  padding: 8px 10px !important;
+  gap: 6px;
+  background: var(--maam-list) !important;
+  border-bottom: 1px solid var(--maam-border) !important;
+  border-radius: 0 !important;
+}
+
+.desktop-shell .wx-search-box {
+  height: 30px;
+  background: var(--maam-surface) !important;
+  border: 1px solid var(--maam-border) !important;
+  border-radius: var(--maam-radius-sm) !important;
+}
+
+.desktop-shell .wx-search-box:focus-within {
+  border-color: var(--maam-accent) !important;
+}
+
+.desktop-shell .wx-plus-btn {
+  width: 30px;
+  height: 30px;
+  flex-basis: 30px;
+  background: var(--maam-surface) !important;
+  border: 1px solid var(--maam-border) !important;
+  color: var(--maam-text-secondary) !important;
+}
+
+.desktop-shell .wx-plus-btn:hover,
+.desktop-shell .wx-plus-btn.active {
+  background: var(--maam-accent-soft) !important;
+  border-color: var(--maam-accent-border) !important;
+  color: var(--maam-accent) !important;
+}
+
+.desktop-shell .wx-list-scroll {
+  padding: 6px 6px 10px !important;
+}
+
+.desktop-shell .wx-chat-row,
+.desktop-shell .wx-contact-row {
+  position: relative;
+  margin: 1px 0;
+  padding: 8px 9px !important;
+  gap: 8px;
+  background: transparent !important;
+  border: 1px solid transparent !important;
+  border-radius: var(--maam-radius-md) !important;
+  box-shadow: none !important;
+}
+
+.desktop-shell .wx-chat-row:hover,
+.desktop-shell .wx-contact-row:hover {
+  background: var(--maam-hover) !important;
+}
+
+.desktop-shell .wx-chat-row.active,
+.desktop-shell .wx-contact-row.active {
+  background: var(--maam-accent-soft) !important;
+  border-color: transparent !important;
+  box-shadow: inset 3px 0 0 var(--maam-accent) !important;
+}
+
+.desktop-shell .wx-chat-row.active .wx-chat-name,
+.desktop-shell .wx-contact-row.active .wx-contact-name {
+  color: var(--maam-text) !important;
+  font-weight: 650;
+}
+
+.desktop-shell .wx-plus-menu,
+.desktop-shell .wx-drawer {
+  background: var(--maam-surface) !important;
+  border: 1px solid var(--maam-border) !important;
+  border-radius: var(--maam-radius-md) !important;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12) !important;
+}
+
+/* Compact, single-line top chrome. */
+.desktop-shell .glass-topbar {
+  height: 44px;
+  flex: 0 0 44px;
+  padding: 0 10px 0 12px !important;
+  gap: 8px;
+  background: var(--maam-surface) !important;
+  border-bottom: 1px solid var(--maam-border) !important;
+  border-radius: 0 !important;
+}
+
+.desktop-shell .wx-top-edge-drag {
+  height: 4px;
+}
+
+.desktop-shell .glass-topbar-left,
+.desktop-shell .glass-topbar-right {
+  gap: 6px;
+}
+
+.desktop-shell .glass-topbar-brand-img {
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+}
+
+.desktop-shell .glass-topbar-title {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.desktop-shell .lg-topbar-chip,
+.desktop-shell .glass-cmd-pill,
+.desktop-shell .glass-seg-btn {
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: var(--maam-radius-sm) !important;
+  background: transparent !important;
+  color: var(--maam-text-secondary) !important;
+  font-size: 11.5px;
+  font-weight: 550;
+  box-shadow: none !important;
+}
+
+.desktop-shell .lg-topbar-chip:hover,
+.desktop-shell .glass-cmd-pill:hover,
+.desktop-shell .glass-seg-btn:hover {
+  background: var(--maam-subtle) !important;
+  color: var(--maam-text) !important;
+}
+
+.desktop-shell .lg-topbar-chip.active,
+.desktop-shell .glass-seg-btn.active {
+  background: var(--maam-accent-soft) !important;
+  border-color: var(--maam-accent-border) !important;
+  color: var(--maam-accent) !important;
+}
+
+.desktop-shell .glass-seg-pill {
+  padding: 2px;
+  gap: 2px;
+  border: 1px solid var(--maam-border) !important;
+  border-radius: var(--maam-radius-sm) !important;
+  background: var(--maam-subtle) !important;
+}
+
+.desktop-shell .glass-seg-pill .glass-seg-btn {
+  height: 22px;
+  border-radius: 4px !important;
+}
+
+.desktop-shell .glass-cmd-kbd {
+  border: 1px solid var(--maam-border) !important;
+  border-radius: 4px !important;
+  background: var(--maam-surface) !important;
+  color: var(--maam-text-muted) !important;
+}
+
+.desktop-shell .wx-stage {
+  background: var(--maam-surface) !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+
+.desktop-shell .wx-stage-header,
+.desktop-shell .group-chat-header,
+.desktop-shell .cue-direct-header {
+  min-height: 46px;
+  height: 46px;
+  padding: 0 10px 0 12px !important;
+  gap: 8px;
+  background: var(--maam-surface) !important;
+  border-bottom: 1px solid var(--maam-border) !important;
+  border-radius: 0 !important;
+}
+
+.desktop-shell .wx-stage-title-wrap {
+  gap: 6px;
+  min-width: 0;
+}
+
+.desktop-shell .wx-stage-title {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--maam-text) !important;
+}
+
+.desktop-shell .wx-brand-tag,
+.desktop-shell .wx-stage-quota-pill,
+.desktop-shell .wx-stage-mode-pill,
+.desktop-shell .wx-stage-route-pill {
+  padding: 2px 6px;
+  border: 1px solid var(--maam-border) !important;
+  border-radius: 5px !important;
+  background: var(--maam-subtle) !important;
+  color: var(--maam-text-secondary) !important;
+  font-size: 10.5px;
+  box-shadow: none !important;
+}
+
+.desktop-shell .wx-stage-actions {
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.desktop-shell .wx-hdr-btn {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent !important;
+  border-radius: var(--maam-radius-sm) !important;
+  background: transparent !important;
+  color: var(--maam-text-secondary) !important;
+}
+
+.desktop-shell .wx-hdr-btn:hover,
+.desktop-shell .wx-hdr-btn.active {
+  background: var(--maam-subtle) !important;
+  border-color: var(--maam-border) !important;
+  color: var(--maam-text) !important;
+}
+
+/* Flat chat bubbles aligned to the stage; no floating avatar cards. */
+.desktop-shell .group-chat-stage,
+.desktop-shell .cue-direct-stage,
+.desktop-shell .group-messages {
+  background: var(--maam-surface) !important;
+}
+
+.desktop-shell .group-messages {
+  gap: 10px;
+  padding: 16px 18px !important;
+}
+
+.desktop-shell .group-msg {
+  max-width: 86%;
+  gap: 0 !important;
+  align-self: flex-start;
+}
+
+.desktop-shell .group-msg.user {
+  align-self: flex-start;
+}
+
+.wx-mobile .group-msg.user {
+  align-self: flex-start;
+}
+
+.desktop-shell .group-msg-avatar-btn,
+.wx-mobile .group-msg-avatar-btn {
+  display: none !important;
+}
+
+.desktop-shell .group-bubble,
+.desktop-shell .group-bubble.assistant {
+  background: var(--maam-list) !important;
+  color: var(--maam-text) !important;
+  border: 1px solid var(--maam-border) !important;
+  border-radius: var(--maam-radius-md) !important;
+  padding: 9px 11px !important;
+  box-shadow: none !important;
+}
+
+.desktop-shell .group-bubble.user {
+  background: var(--maam-accent-soft) !important;
+  color: var(--maam-text) !important;
+  border-color: var(--maam-accent-border) !important;
+  border-radius: var(--maam-radius-md) !important;
+  box-shadow: none !important;
+}
+
+.desktop-shell .group-bubble.user .group-msg-text,
+.desktop-shell .group-bubble.user .group-msg-text * {
+  color: inherit;
+}
+
+.wx-mobile .group-bubble,
+.wx-mobile .group-bubble.assistant {
+  background: var(--maam-list) !important;
+  color: var(--maam-text) !important;
+  border: 1px solid var(--maam-border) !important;
+  border-radius: var(--maam-radius-md) !important;
+  box-shadow: none !important;
+}
+
+.wx-mobile .group-bubble.user {
+  background: var(--maam-accent-soft) !important;
+  color: var(--maam-text) !important;
+  border-color: var(--maam-accent-border) !important;
+  box-shadow: none !important;
+}
+
+.desktop-shell .group-composer {
+  padding: 8px 14px 10px !important;
+  gap: 6px;
+  background: var(--maam-list) !important;
+  border-top: 1px solid var(--maam-border) !important;
+}
+
+.desktop-shell .group-composer textarea,
+.desktop-shell .group-chat-input,
+.desktop-shell .wx-group-composer .group-chat-input {
+  background: var(--maam-surface) !important;
+  border: 1px solid var(--maam-border) !important;
+  border-radius: var(--maam-radius-md) !important;
+  color: var(--maam-text) !important;
+  box-shadow: none !important;
+}
+
+.desktop-shell .group-composer textarea:focus,
+.desktop-shell .group-chat-input:focus {
+  border-color: var(--maam-accent) !important;
+}
+
+.desktop-shell .wx-toolbar-chip {
+  height: 24px;
+  padding: 0 7px;
+  border: 1px solid var(--maam-border) !important;
+  border-radius: var(--maam-radius-sm) !important;
+  background: var(--maam-surface) !important;
+  color: var(--maam-text-secondary) !important;
+  font-size: 11px;
+}
+
+.desktop-shell .wx-toolbar-chip:hover,
+.desktop-shell .wx-toolbar-chip.active {
+  border-color: var(--maam-accent-border) !important;
+  background: var(--maam-accent-soft) !important;
+  color: var(--maam-accent) !important;
+}
+
+/* Desktop modals: opaque white sheet over a quiet scrim. */
+.desktop-shell > .inline-modal {
+  background: var(--maam-mask) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+.desktop-shell > .inline-modal .modal-card {
+  background: var(--maam-surface) !important;
+  color: var(--maam-text) !important;
+  border: 1px solid var(--maam-border) !important;
+  border-radius: var(--maam-radius-lg) !important;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.12) !important;
+}
+
+.desktop-shell > .inline-modal .modal-title {
+  color: var(--maam-text) !important;
+  font-weight: 650;
+  letter-spacing: -0.005em;
+}
+
+.desktop-shell > .inline-modal .modal-input,
+.desktop-shell > .inline-modal select,
+.desktop-shell > .inline-modal textarea {
+  background: var(--maam-surface) !important;
+  color: var(--maam-text) !important;
+  border: 1px solid var(--maam-border-strong) !important;
+  border-radius: var(--maam-radius-sm) !important;
+  box-shadow: none !important;
+}
+
+.desktop-shell > .inline-modal .modal-input:focus,
+.desktop-shell > .inline-modal select:focus,
+.desktop-shell > .inline-modal textarea:focus {
+  border-color: var(--maam-accent) !important;
+  outline: 2px solid var(--maam-accent-soft);
+  outline-offset: 0;
+}
+
+.desktop-shell > .inline-modal .modal-footer,
+.desktop-shell .settings-content-footer {
+  background: var(--maam-surface) !important;
+  border-top: 1px solid var(--maam-border) !important;
+  box-shadow: none !important;
+}
+
+.desktop-shell .settings-modal-card {
+  overflow: hidden;
+  background: var(--maam-surface) !important;
+}
+
+.desktop-shell .settings-shell {
+  background: var(--maam-surface) !important;
+}
+
+.desktop-shell .settings-nav-col {
+  padding: 14px 10px 12px !important;
+  gap: 2px !important;
+  background: var(--maam-list) !important;
+  border-right: 1px solid var(--maam-border) !important;
+}
+
+.desktop-shell .settings-nav-title {
+  padding: 0 8px 8px !important;
+  color: var(--maam-text-muted) !important;
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.desktop-shell .settings-nav-item {
+  height: 32px;
+  padding: 0 9px !important;
+  gap: 0 !important;
+  border: 0;
+  border-left: 3px solid transparent !important;
+  border-radius: var(--maam-radius-sm) !important;
+  background: transparent !important;
+  color: var(--maam-text-secondary) !important;
+  font-size: 12px;
+  font-weight: 500;
+  box-shadow: none !important;
+}
+
+.desktop-shell .settings-nav-item:hover:not(:disabled) {
+  background: var(--maam-hover) !important;
+  color: var(--maam-text) !important;
+}
+
+.desktop-shell .settings-nav-item.active {
+  background: var(--maam-accent-soft) !important;
+  border-left-color: var(--maam-accent) !important;
+  color: var(--maam-accent) !important;
+  font-weight: 650;
+}
+
+.desktop-shell .settings-nav-dot {
+  display: none !important;
+}
+
+.desktop-shell .settings-nav-footer {
+  gap: 2px !important;
+  padding-top: 8px !important;
+  border-top: 1px solid var(--maam-border) !important;
+}
+
+.desktop-shell .settings-nav-link {
+  height: 30px;
+  padding: 0 9px !important;
+  border-radius: var(--maam-radius-sm) !important;
+  color: var(--maam-text-secondary) !important;
+  font-size: 11.5px;
+}
+
+.desktop-shell .settings-nav-link:hover {
+  background: var(--maam-hover) !important;
+  color: var(--maam-text) !important;
+}
+
+.desktop-shell .settings-content-col {
+  background: var(--maam-surface) !important;
+}
+
+.desktop-shell .settings-content-head {
+  height: 44px;
+  padding: 0 12px 0 18px !important;
+  background: var(--maam-surface) !important;
+  border-bottom: 1px solid var(--maam-border) !important;
+  color: var(--maam-text) !important;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.desktop-shell .settings-tab-body {
+  gap: 0 !important;
+  padding: 2px 18px 12px !important;
+  margin-right: 0 !important;
+  background: var(--maam-surface) !important;
+}
+
+.desktop-shell .settings-content-footer {
+  min-height: 52px;
+  padding: 8px 14px 8px 18px !important;
+}
+
+.desktop-shell .modal-hint {
+  color: var(--maam-text-muted) !important;
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.desktop-shell .settings-tab-body > .setting-row,
+.desktop-shell .settings-tab-body > div > .setting-row,
+.desktop-shell .settings-tab-body .appearance-section {
+  padding: 11px 0 !important;
+  border: 0 !important;
+  border-bottom: 1px solid var(--maam-border) !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+.desktop-shell .setting-row {
+  color: var(--maam-text);
+}
+
+.desktop-shell .appearance-title {
+  color: var(--maam-text) !important;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.desktop-shell .appearance-sub {
+  margin-top: 1px;
+  color: var(--maam-text-muted) !important;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.desktop-shell .appearance-seg {
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--maam-border) !important;
+  border-radius: var(--maam-radius-sm) !important;
+  background: var(--maam-subtle) !important;
+}
+
+.desktop-shell .appearance-seg-btn {
+  padding: 4px 10px;
+  border: 1px solid transparent !important;
+  border-radius: 4px !important;
+  color: var(--maam-text-secondary) !important;
+  font-size: 11.5px;
+  font-weight: 550;
+  box-shadow: none !important;
+}
+
+.desktop-shell .appearance-seg-btn.active {
+  background: var(--maam-surface) !important;
+  border-color: var(--maam-border) !important;
+  color: var(--maam-text) !important;
+  box-shadow: none !important;
+}
+
+.desktop-shell .appearance-swatches {
+  gap: 9px;
+}
+
+.desktop-shell .appearance-swatch {
+  width: 26px !important;
+  height: 26px !important;
+  padding: 0;
+  border: 1px solid rgba(17, 24, 39, 0.14) !important;
+  border-radius: 50% !important;
+  background-color: var(--swatch-color, #4f46e5) !important;
+  color: #ffffff !important;
+  opacity: 1 !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+
+.desktop-shell .appearance-swatch.active {
+  outline: 2px solid var(--maam-accent);
+  outline-offset: 2px;
+}
+
+.desktop-shell .appearance-custom-color-label {
+  width: 26px !important;
+  height: 26px !important;
+  box-shadow: none !important;
+  border: 1px solid var(--maam-border) !important;
+}
+
+/* Settings checkboxes render as compact native switches. */
+.settings-modal-card input.setting-checkbox {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 36px;
+  min-width: 36px;
+  height: 20px;
+  flex: 0 0 36px;
+  padding: 0;
+  border: 0 !important;
+  border-radius: 999px !important;
+  background-color: var(--maam-border-strong) !important;
+  background-image: radial-gradient(circle at 10px 50%, #ffffff 0 7px, transparent 7.4px);
+  background-repeat: no-repeat;
+  box-shadow: none !important;
+  cursor: pointer;
+  transition: background-color 0.12s ease;
+}
+
+.settings-modal-card input.setting-checkbox:checked {
+  background-color: var(--maam-accent) !important;
+  background-image: radial-gradient(circle at 26px 50%, #ffffff 0 7px, transparent 7.4px);
+}
+
+.settings-modal-card input.setting-checkbox:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.settings-modal-card > .modal-footer .btn,
+.settings-content-footer .btn,
+.desktop-shell .modal-card .btn {
+  border-radius: var(--maam-radius-sm) !important;
+  box-shadow: none !important;
+}
+
+.desktop-shell .data-dir-info-row .modal-input {
+  border: 1px solid var(--maam-border) !important;
+  background: var(--maam-list) !important;
+}
+
+/* Mobile inherits the same quiet material without any glass processing. */
+.wx-mobile {
+  --wx-rail-bg: var(--maam-rail);
+  --wx-list-bg: var(--maam-surface);
+  --wx-stage-bg: var(--maam-surface);
+  --wx-card-bg: var(--maam-surface);
+  --wx-border: var(--maam-border);
+  --wx-text: var(--maam-text);
+  --wx-text-sub: var(--maam-text-secondary);
+  background: var(--maam-surface) !important;
+}
+
+.wx-mobile .inline-modal:not(.direct-fullscreen-overlay) {
+  background: var(--maam-mask) !important;
+}
+
+.wx-mobile .inline-modal:not(.direct-fullscreen-overlay) .modal-card {
+  background: var(--maam-surface) !important;
+  border-radius: var(--maam-radius-lg) !important;
+}
+
+:root[data-reduce-motion="true"] *,
+:root[data-reduce-motion="true"] *::before,
+:root[data-reduce-motion="true"] *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+  scroll-behavior: auto !important;
+}
+
+:root[data-perf-mode="true"] *,
+:root[data-perf-mode="true"] *::before,
+:root[data-perf-mode="true"] *::after {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
 }

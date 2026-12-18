@@ -10,14 +10,14 @@
         margin: 0;
         padding: 0;
         min-height: 100%;
-        background: #f5f7fb;
-        color: #0f172a;
+        background: #f4f5f7;
+        color: #111827;
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       }
       @media (prefers-color-scheme: dark) {
         html, body {
-          background: #11151d;
-          color: #e6ecf5;
+          background: #111827;
+          color: #f3f4f6;
         }
       }
       .maam-boot-shell {
@@ -35,8 +35,8 @@
         width: 28px;
         height: 28px;
         border-radius: 999px;
-        border: 3px solid rgba(59, 130, 246, 0.25);
-        border-top-color: #3b82f6;
+        border: 3px solid #e5e7eb;
+        border-top-color: #4f46e5;
         animation: maamSpin 0.8s linear infinite;
       }
       @keyframes maamSpin {
@@ -58,7 +58,7 @@
         padding: 8px 16px;
         border: none;
         border-radius: 8px;
-        background: #3b82f6;
+        background: #4f46e5;
         color: #fff;
         font-size: 13px;
         font-weight: 600;
@@ -67,6 +67,13 @@
     </style>
   </head>
   <body>
+    <svg width="0" height="0" aria-hidden="true" focusable="false" style="position:fixed;pointer-events:none">
+      <defs>
+        <clipPath id="maam-window-squircle" clipPathUnits="objectBoundingBox">
+          <path d="M0.02300,0 L0.97700,0 L0.98496,0.00007 L0.98774,0.00028 L0.98978,0.00063 L0.99143,0.00112 L0.99282,0.00176 L0.99402,0.00255 L0.99506,0.00349 L0.99598,0.00460 L0.99678,0.00587 L0.99748,0.00734 L0.99809,0.00902 L0.99861,0.01093 L0.99904,0.01312 L0.99939,0.01566 L0.99966,0.01866 L0.99985,0.02238 L0.99996,0.02746 L1.00000,0.04200 L1,0.95800 L0.99996,0.97254 L0.99985,0.97762 L0.99966,0.98134 L0.99939,0.98434 L0.99904,0.98688 L0.99861,0.98907 L0.99809,0.99098 L0.99748,0.99266 L0.99678,0.99413 L0.99598,0.99540 L0.99506,0.99651 L0.99402,0.99745 L0.99282,0.99824 L0.99143,0.99888 L0.98978,0.99937 L0.98774,0.99972 L0.98496,0.99993 L0.97700,1.00000 L0.02300,1 L0.01504,0.99993 L0.01226,0.99972 L0.01022,0.99937 L0.00857,0.99888 L0.00718,0.99824 L0.00598,0.99745 L0.00494,0.99651 L0.00402,0.99540 L0.00322,0.99413 L0.00252,0.99266 L0.00191,0.99098 L0.00139,0.98907 L0.00096,0.98688 L0.00061,0.98434 L0.00034,0.98134 L0.00015,0.97762 L0.00004,0.97254 L0.00000,0.95800 L0,0.04200 L0.00004,0.02746 L0.00015,0.02238 L0.00034,0.01866 L0.00061,0.01566 L0.00096,0.01312 L0.00139,0.01093 L0.00191,0.00902 L0.00252,0.00734 L0.00322,0.00587 L0.00402,0.00460 L0.00494,0.00349 L0.00598,0.00255 L0.00718,0.00176 L0.00857,0.00112 L0.01022,0.00063 L0.01226,0.00028 L0.01504,0.00007 L0.02300,0.00000 Z"/>
+        </clipPath>
+      </defs>
+    </svg>
     <div id="app">
       <div id="maam-boot-shell" class="maam-boot-shell">
         <div class="maam-boot-spinner" aria-hidden="true"></div>

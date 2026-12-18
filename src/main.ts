@@ -2280,21 +2280,21 @@ function cycleThemeMode(): void {
 
 applyTheme();
 
-const APPEARANCE_STORAGE_KEY = "maam_appearance_v1";
+const APPEARANCE_STORAGE_KEY = "maam_appearance_v2";
 const ACCENT_PRESETS: Array<{ label: string; color: string }> = [
-  { label: "紫罗兰", color: "#6d28d9" },
-  { label: "科技蓝", color: "#2563eb" },
-  { label: "青碧", color: "#0891b2" },
-  { label: "翠绿", color: "#10b981" },
-  { label: "暖橙", color: "#f97316" },
-  { label: "霓虹粉", color: "#ec4899" },
-  { label: "极简灰", color: "#64748b" },
+  { label: "靛蓝", color: "#4f46e5" },
+  { label: "天空蓝", color: "#0284c7" },
+  { label: "青碧", color: "#0d9488" },
+  { label: "翠绿", color: "#059669" },
+  { label: "暖橙", color: "#ea580c" },
+  { label: "玫红", color: "#db2777" },
+  { label: "岩灰", color: "#475569" },
 ];
 
 const DEFAULT_APPEARANCE: AppearanceConfig = {
-  accent: "#2563eb",
+  accent: "#4f46e5",
   density: "comfortable",
-  glassBlurPx: 28,
+  glassBlurPx: 0,
   reduceMotion: false,
   performanceMode: false,
 };
@@ -2350,7 +2350,7 @@ function applyAppearance(): void {
   rootEl.style.setProperty("--primary-hover", darkenHex(appearanceConfig.accent, 0.14));
   rootEl.style.setProperty("--primary-soft", hexToRgba(appearanceConfig.accent, 0.14));
   rootEl.style.setProperty("--accent", appearanceConfig.accent);
-  rootEl.style.setProperty("--glass-blur", `${appearanceConfig.glassBlurPx}px`);
+  rootEl.style.setProperty("--glass-blur", "0px");
   rootEl.dataset.density = appearanceConfig.density;
   rootEl.dataset.reduceMotion = appearanceConfig.reduceMotion ? "true" : "false";
   rootEl.dataset.perfMode = appearanceConfig.performanceMode ? "true" : "false";
@@ -9256,7 +9256,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
         <div class="appearance-row-head">
           <div>
             <div class="appearance-title">${tHtml("主题模式")}</div>
-            <div class="appearance-sub">${tHtml("全局浅色 / 深色毛玻璃画布")}</div>
+            <div class="appearance-sub">${tHtml("实色分层画布，白天与夜晚模式均可清晰阅读")}</div>
           </div>
           <div class="appearance-seg" role="group">
             ${(["light", "dark", "system"] as const)
@@ -9276,7 +9276,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
         <div class="appearance-swatches">
           ${ACCENT_PRESETS.map(
             (p) =>
-              `<button class="appearance-swatch ${appearanceConfig.accent.toLowerCase() === p.color.toLowerCase() ? "active" : ""}" style="background:${p.color};" title="${escapeHtml(t(p.label))}" data-appearance-accent="${p.color}" type="button">${appearanceConfig.accent.toLowerCase() === p.color.toLowerCase() ? "✓" : ""}</button>`
+              `<button class="appearance-swatch ${appearanceConfig.accent.toLowerCase() === p.color.toLowerCase() ? "active" : ""}" style="--swatch-color:${p.color};background-color:${p.color};" title="${escapeHtml(t(p.label))}" aria-label="${escapeHtml(t(p.label))}" aria-pressed="${appearanceConfig.accent.toLowerCase() === p.color.toLowerCase()}" data-appearance-accent="${p.color}" type="button">${appearanceConfig.accent.toLowerCase() === p.color.toLowerCase() ? "✓" : ""}</button>`
           ).join("")}
           <label class="appearance-custom-color-label" title="${tHtml("自定义强调色")}">
             <input id="appearance-custom-accent" class="appearance-custom-color-input" type="color" value="${escapeHtml(appearanceConfig.accent)}" />
@@ -9311,13 +9311,6 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
             })()}
           </div>
         </div>
-        <div class="notify-sound-row">
-          <span class="notify-sound-label">${tHtml("毛玻璃模糊强度")}</span>
-          <div class="notify-sound-controls">
-            <input id="appearance-blur-slider" class="notify-volume-slider" type="range" min="0" max="60" step="2" value="${appearanceConfig.glassBlurPx}" />
-            <span id="appearance-blur-val" class="notify-volume-pct">${appearanceConfig.glassBlurPx}px</span>
-          </div>
-        </div>
       </div>
       ${!isMobile && findRawSplitExtensionTab() ? `
       <div class="appearance-section">
@@ -9348,17 +9341,17 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
             <div class="appearance-title">${tHtml("减少动态效果")}</div>
             <div class="appearance-sub">${tHtml("关闭滑动与淡入过渡动画")}</div>
           </div>
-          <input id="appearance-reduce-motion" class="setting-checkbox" type="checkbox" ${appearanceConfig.reduceMotion ? "checked" : ""} />
+          <input id="appearance-reduce-motion" class="setting-checkbox maam-switch" role="switch" type="checkbox" ${appearanceConfig.reduceMotion ? "checked" : ""} />
         </label>
         <label class="setting-row" style="padding:4px 0 0;" for="appearance-perf-mode">
           <div>
-            <div class="appearance-title">${tHtml("性能模式")}</div>
-            <div class="appearance-sub">${tHtml("多开会话窗口时关闭毛玻璃与环境光晕以节省 GPU")}</div>
+            <div class="appearance-title">${tHtml("极致低内存模式")}</div>
+            <div class="appearance-sub">${tHtml("关闭动效、背景光晕与高开销视觉效果，降低 GPU 与内存占用")}</div>
           </div>
-          <input id="appearance-perf-mode" class="setting-checkbox" type="checkbox" ${appearanceConfig.performanceMode ? "checked" : ""} />
+          <input id="appearance-perf-mode" class="setting-checkbox maam-switch" role="switch" type="checkbox" ${appearanceConfig.performanceMode ? "checked" : ""} />
         </label>
       </div>
-      <div class="modal-hint">${tHtml("本页外观与毛玻璃选项即时生效并自动保存在本地；其余分页设置请点击右下角「保存」。")}</div>
+      <div class="modal-hint">${tHtml("本页外观与低内存选项即时生效并自动保存在本地；其余分页设置请点击右下角「保存」。")}</div>
     `;
 
     const tabBodyHtml =
@@ -27264,12 +27257,6 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
         setDesktopSocialSwitchMode(mode);
       }
     });
-  });
-  document.querySelector<HTMLInputElement>("#appearance-blur-slider")?.addEventListener("input", (ev) => {
-    const val = Number((ev.currentTarget as HTMLInputElement).value);
-    const valEl = document.querySelector("#appearance-blur-val");
-    if (valEl) valEl.textContent = `${val}px`;
-    updateAppearanceConfig({ glassBlurPx: val }, false);
   });
   document.querySelector<HTMLInputElement>("#appearance-reduce-motion")?.addEventListener("change", (ev) => {
     updateAppearanceConfig({ reduceMotion: Boolean((ev.currentTarget as HTMLInputElement).checked) }, false);

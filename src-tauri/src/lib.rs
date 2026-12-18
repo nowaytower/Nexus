@@ -28,6 +28,7 @@ mod site_adapters;
 mod storage;
 mod sync_bundle;
 mod updater;
+mod webview_cache_maintenance;
 
 use platform::ProxyTestResult;
 use session_manager::{
@@ -3483,6 +3484,8 @@ pub fn run() {
     .setup(|app| {
       let app_data_dir = resolve_app_data_dir(app.handle());
       let _ = std::fs::create_dir_all(&app_data_dir);
+      #[cfg(desktop)]
+      webview_cache_maintenance::start_background_maintenance(app_data_dir.clone());
       let session_mgr = Arc::new(SessionManager::new(app_data_dir));
       app.manage(Arc::clone(&session_mgr));
 
@@ -3538,7 +3541,10 @@ pub fn run() {
           .title_bar_style(tauri::TitleBarStyle::Overlay)
           .hidden_title(true);
         #[cfg(windows)]
-        let main_window_builder = main_window_builder.decorations(false);
+        let main_window_builder = main_window_builder
+          .decorations(false)
+          .transparent(true)
+          .no_redirection_bitmap(true);
         let main_window = main_window_builder.build()?;
         let initial_zoom = session_mgr.ui_zoom_factor();
         #[cfg(target_os = "macos")]
@@ -3556,6 +3562,8 @@ pub fn run() {
                 || url.domain() == Some("tauri.localhost")
                 || (cfg!(dev) && url.host_str() == Some("localhost"))
             });
+        #[cfg(windows)]
+        let manager_builder = manager_builder.transparent(true);
 
         let _manager_wv = main_window.add_child(
           manager_builder,
