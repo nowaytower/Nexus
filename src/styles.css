@@ -16261,7 +16261,6 @@ body {
   padding: 0;
   border: 1px solid rgba(17, 24, 39, 0.14) !important;
   border-radius: 50% !important;
-  background-color: var(--swatch-color, #4f46e5) !important;
   color: #ffffff !important;
   opacity: 1 !important;
   box-shadow: none !important;
@@ -16368,13 +16367,11 @@ html[data-platform="windows"] #app {
 }
 
 html[data-platform="windows"] .desktop-shell.wx-desktop {
-  width: 100vw !important;
-  height: 100vh !important;
-  clip-path: url(#maam-window-squircle) !important;
-  border: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  clip-path: none !important;
   border-radius: 0 !important;
-  outline: 0 !important;
-  background: var(--maam-surface) !important;
+  border: 1px solid var(--maam-border) !important;
 }
 
 .desktop-shell.wx-desktop .wx-top-edge-drag {
@@ -17234,4 +17231,135 @@ html[data-platform="windows"] .desktop-shell.wx-desktop {
   .desktop-shell.wx-desktop .glass-topbar .glass-cmd-pill {
     display: none !important;
   }
+}
+/* ==========================================================================
+   Windows 客户端 Bug 修复 & 视觉精修补丁
+   ========================================================================== */
+
+/* 1. 修复 Windows 110% 缩放下 clip-path 导致顶部露底/透出桌面文字的 Bug */
+html[data-platform="windows"],
+html[data-platform="windows"] body,
+html[data-platform="windows"] #app {
+  background: var(--maam-surface) !important;
+}
+
+html[data-platform="windows"] .desktop-shell.wx-desktop {
+  width: 100% !important;
+  height: 100% !important;
+  clip-path: none !important;
+  border-radius: 0 !important;
+  border: 1px solid var(--maam-border) !important;
+}
+
+/* 2. 修复强调色选择器：恢复各预设色块原本的内联背景色 */
+.desktop-shell .appearance-swatch {
+  background-color: unset;
+  border: 1.5px solid rgba(15, 23, 42, 0.12) !important;
+  transition: transform 0.12s ease !important;
+}
+
+.desktop-shell .appearance-swatch:hover {
+  transform: scale(1.1) !important;
+}
+
+/* 3. 修复设置弹窗左侧栏在 110% 缩放下底部文字露馅/裁切 */
+.desktop-shell .settings-nav-col {
+  min-height: 0 !important;
+  overflow-y: auto !important;
+  padding-bottom: 12px !important;
+}
+
+.desktop-shell .settings-nav-footer {
+  flex-shrink: 0 !important;
+  background: var(--maam-list) !important;
+  position: sticky !important;
+  bottom: 0 !important;
+  z-index: 2 !important;
+}
+
+/* 4. 视觉升级：收敛默认配色（去廉价紫），拉开三层背景对比度 */
+:root {
+  --maam-rail: #f0f2f5;
+  --maam-list: #f8f9fb;
+  --maam-surface: #ffffff;
+  --maam-hover: #ebedf0;
+  --maam-border: #e5e7eb;
+  --maam-accent: var(--primary, #2563eb);
+  --maam-accent-soft: color-mix(in srgb, var(--maam-accent) 10%, #ffffff);
+  --maam-accent-border: color-mix(in srgb, var(--maam-accent) 28%, #e5e7eb);
+}
+
+/* 5. 账号列表瘦身：增加呼吸感、弱化次要标签、极细进度条 */
+.desktop-shell.wx-desktop .wx-middle-col .wx-list-scroll {
+  padding: 8px !important;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.desktop-shell.wx-desktop .wx-middle-col .wx-chat-row,
+.desktop-shell.wx-desktop .wx-middle-col .wx-contact-row {
+  padding: 9px 10px !important;
+  border-radius: 8px !important;
+  transition: background-color 0.12s ease !important;
+}
+
+.desktop-shell.wx-desktop .wx-middle-col .wx-chat-row.active,
+.desktop-shell.wx-desktop .wx-middle-col .wx-contact-row.active {
+  background: var(--maam-accent-soft) !important;
+  box-shadow: inset 3px 0 0 var(--maam-accent) !important;
+}
+
+.desktop-shell.wx-desktop .wx-middle-col .wx-chat-row .wx-quota-strip {
+  margin-top: 4px !important;
+  column-gap: 8px !important;
+}
+
+.desktop-shell.wx-desktop .wx-middle-col .wx-chat-row .wx-quota-bar {
+  height: 3px !important;
+  border-radius: 999px !important;
+}
+
+.desktop-shell.wx-desktop .wx-middle-col .wx-chat-row .wx-brand-tag {
+  opacity: 0.72;
+  font-size: 9px !important;
+}
+
+/* 6. 右侧加载空状态精简 */
+.stage-orbit-ring {
+  border-width: 2px !important;
+}
+
+.progress-track {
+  height: 3px !important;
+  width: 140px !important;
+}
+
+/* 7. 防止隐藏的 SVG clipPath 节点占用顶部文档流高度 */
+body > svg,
+#app > svg[width="0"],
+svg:has(#maam-window-squircle) {
+  position: fixed !important;
+  top: 0 !important;
+  left: 0 !important;
+  width: 0 !important;
+  height: 0 !important;
+  pointer-events: none !important;
+  display: block !important;
+}
+
+/* 8. 修复左下角侧边栏底部齿轮贴底/被裁切 */
+.desktop-shell.wx-desktop .wx-rail.lg-dock-rail {
+  padding: 8px 0 12px !important;
+}
+
+.desktop-shell.wx-desktop .wx-rail-footer {
+  padding: 6px 0 4px !important;
+  gap: 2px !important;
+}
+
+.desktop-shell.wx-desktop .wx-rail-util-btn {
+  width: 34px !important;
+  height: 34px !important;
+  min-width: 34px !important;
 }
