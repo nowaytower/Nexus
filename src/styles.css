@@ -16359,18 +16359,21 @@ body {
   scroll-behavior: auto !important;
 }
 
-/* Compact solid client: the native window paints an opaque canvas. */
+/* Windows: paint only the real canvas and clip it to the continuous-curvature
+   squircle. The transparent area is the desktop showing through, not a frame. */
 html[data-platform="windows"],
 html[data-platform="windows"] body,
 html[data-platform="windows"] #app {
-  background: #f4f5f7 !important;
+  background: transparent !important;
 }
 
 html[data-platform="windows"] .desktop-shell.wx-desktop {
   width: 100vw !important;
   height: 100vh !important;
-  clip-path: none !important;
+  clip-path: url(#maam-window-squircle) !important;
+  border: 0 !important;
   border-radius: 0 !important;
+  outline: 0 !important;
   background: var(--maam-surface) !important;
 }
 
