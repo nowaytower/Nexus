@@ -4087,8 +4087,8 @@ function renderContactsQuotaRowHtml(acc: AccountRecord, extraDepleted: boolean):
   const level = pct === null ? "ok" : pct <= 60 ? "ok" : pct <= 85 ? "warn" : "danger";
   const barHtml =
     pct !== null
-      ? `<span class="wx-quota-bar level-${level}"><i style="width:${pct <= 0 ? 0 : pct}%"></i></span>`
-      : `<span class="wx-quota-bar empty"></span>`;
+      ? `<progress class="wx-quota-bar level-${level}" max="100" value="${pct}" aria-label="${escapeHtml(t("额度使用率 {0}%", pct))}"></progress>`
+      : `<progress class="wx-quota-bar empty" max="100" value="0" aria-label="${escapeHtml(t("暂无额度数据"))}"></progress>`;
   return `<div class="contacts-quota-row">
     ${barHtml}
     <span class="wx-quota-pct">${escapeHtml(pctLabel || (pct !== null ? `${pct}%` : ""))}</span>
@@ -4107,7 +4107,7 @@ function renderSidebarQuotaStrip(acc: AccountRecord, summary: SidebarQuotaSummar
   const pctLevel = pct === null ? "ok" : pct <= 60 ? "ok" : pct <= 85 ? "warn" : "danger";
   const barHtml =
     pct !== null
-      ? `<span class="wx-quota-bar ${summary.tone} level-${pctLevel}"><i style="width:${pct <= 0 ? 0 : pct}%"></i></span>`
+      ? `<progress class="wx-quota-bar ${summary.tone} level-${pctLevel}" max="100" value="${pct}" aria-label="${escapeHtml(t("额度使用率 {0}%", pct))}"></progress>`
       : "";
   const resetHtml = summary.resetText
     ? `<span class="wx-quota-reset">${escapeHtml(summary.resetText)}</span>`
@@ -4542,9 +4542,6 @@ function renderDesktopLeftRail(state: ManagerSnapshot): string {
                </button>`
             : ""
         }
-        <button id="community-btn" class="wx-rail-util-btn" title="${tHtml("加入 AI 交流群 · QQ 1134249277")}" type="button">
-          ${ICON_COMMUNITY}
-        </button>
         <button id="settings-btn" class="wx-rail-util-btn ${state.globalShortcutError || updateState.result?.hasUpdate ? "has-warn" : ""}" title="${state.globalShortcutError ? escapeHtml(state.globalShortcutError) : t("设置与外观")}" type="button">
           ${ICON_SETTINGS}
           ${state.globalShortcutError || updateState.result?.hasUpdate ? `<span class="warn-dot" aria-hidden="true"></span>` : ""}
@@ -7205,7 +7202,7 @@ function renderQuotaDetailPanel(
   const pctLevel = clamped === null ? "ok" : clamped <= 60 ? "ok" : clamped <= 85 ? "warn" : "danger";
   const barHtml =
     clamped !== null
-      ? `<div class="quota-bar-track ${status} level-${pctLevel}"><div class="quota-bar-fill ${status} level-${pctLevel}" style="width:${clamped <= 0 ? 0 : clamped}%"></div></div>`
+      ? `<progress class="quota-bar-track ${status} level-${pctLevel}" max="100" value="${clamped}" aria-label="${escapeHtml(t("额度使用率 {0}%", clamped))}"></progress>`
       : `<div class="quota-compact-spacer"></div>`;
 
   const rawReset = tBackend(detail.planSubtext ?? "");
@@ -7832,7 +7829,12 @@ async function callCommand(
     restoreScrollPosition();
   }
   try {
-    const nextSnap = await invoke<ManagerSnapshot>(cmd, args);
+    const result = await invoke<ManagerSnapshot | { settings: ManagerSnapshot["settings"] }>(cmd, args);
+    if (cmd === "update_app_settings" && snapshot) {
+      snapshot = { ...snapshot, settings: (result as { settings: ManagerSnapshot["settings"] }).settings };
+      return true;
+    }
+    const nextSnap = result as ManagerSnapshot;
     if (acceptSnapshot(nextSnap)) {
       syncViewModeFromSnapshot(snapshot!);
     }
@@ -27571,6 +27573,72 @@ function renderFatalBootstrapError(error: unknown): void {
   });
 }
 
+type ManagerSnapshotPatch = {
+  baseVersion: number;
+  stateVersion: number;
+  changes: Partial<ManagerSnapshot>;
+};
+
+let snapshotPatchResyncInFlight = false;
+
+async function resyncSnapshotAfterMissedPatch(): Promise<void> {
+  if (snapshotPatchResyncInFlight || !snapshot) return;
+  snapshotPatchResyncInFlight = true;
+  try {
+    const fresh = await invoke<ManagerSnapshot>("get_manager_state");
+    if (!fresh || !isSnapshotNewerOrEqual(fresh)) return;
+    saveScrollPosition();
+    acceptSnapshot(fresh);
+    syncAndroidDocumentZoom(clampUiZoomPercent(snapshot!.settings.uiZoomPercent));
+    syncViewModeFromSnapshot(snapshot!);
+    scheduledRenderRestoreScroll = true;
+    scheduleRender();
+  } catch (_) {
+    // A later patch or regular snapshot event will retry naturally.
+  } finally {
+    snapshotPatchResyncInFlight = false;
+  }
+}
+
+function handleManagerSnapshotPatch(patch: ManagerSnapshotPatch): void {
+  if (!patch || typeof patch.stateVersion !== "number") return;
+  if (!snapshot) {
+    void resyncSnapshotAfterMissedPatch();
+    return;
+  }
+  if (
+    typeof snapshot.stateVersion === "number" &&
+    patch.stateVersion <= snapshot.stateVersion
+  ) {
+    return;
+  }
+  if (
+    typeof snapshot.stateVersion === "number" &&
+    typeof patch.baseVersion === "number" &&
+    patch.baseVersion > snapshot.stateVersion
+  ) {
+    void resyncSnapshotAfterMissedPatch();
+    return;
+  }
+  const merged = { ...snapshot, ...(patch.changes ?? {}) } as ManagerSnapshot;
+  if (!isSnapshotNewerOrEqual(merged)) return;
+  if (imeComposing || modal.kind !== "none") {
+    acceptSnapshot(merged);
+    if (imeComposing) pendingRenderAfterComposition = true;
+    else pendingFullRenderAfterBlur = true;
+    return;
+  }
+  saveScrollPosition();
+  acceptSnapshot(merged);
+  syncAndroidDocumentZoom(clampUiZoomPercent(snapshot!.settings.uiZoomPercent));
+  syncViewModeFromSnapshot(snapshot!);
+  if (snapshot!.activeAccount || !snapshot!.switchingAccount) {
+    optimisticSwitching = null;
+  }
+  scheduledRenderRestoreScroll = true;
+  scheduleRender();
+}
+
 async function bootstrap(): Promise<void> {
   try {
   if (typeof window !== "undefined" && !(window as unknown as Record<string, unknown>).__TAURI_INTERNALS__) {
@@ -27769,6 +27837,13 @@ async function bootstrap(): Promise<void> {
       }),
       3000,
       "listen:manager-state-changed"
+    ),
+    withBootTimeout(
+      listen<ManagerSnapshotPatch>("manager-state-patch", (event) => {
+        handleManagerSnapshotPatch(event.payload);
+      }),
+      3000,
+      "listen:manager-state-patch"
     ),
     withBootTimeout(
       listen<DownloadNoticeEvent>("download-event", (event) => {

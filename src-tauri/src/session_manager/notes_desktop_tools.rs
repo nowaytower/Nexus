@@ -2958,7 +2958,7 @@ impl SessionManager {
     translation_target_lang: Option<String>,
     translation_secondary_lang: Option<String>,
     translation_muse_uuids: Option<Vec<String>>,
-  ) -> Result<ManagerSnapshot, String> {
+  ) -> Result<SettingsUpdateResult, String> {
     let shortcut = raw_shortcut.trim().to_string();
     if shortcut.chars().count() > 80 {
       return Err("全局快捷键长度过长".to_string());
@@ -3187,7 +3187,9 @@ impl SessionManager {
       let (labels, suspended_labels): (Vec<String>, std::collections::HashSet<String>) =
         (Vec::new(), std::collections::HashSet::new());
       (
-        Self::snapshot_from_locked(&locked),
+        SettingsUpdateResult {
+          settings: locked.store.settings.clone(),
+        },
         labels,
         suspended_labels,
         (previous.isolate_same_proxy_keep_alive && !next_isolate)

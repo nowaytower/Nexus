@@ -104,6 +104,21 @@ pub struct DesktopWebviewRectSpec {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+static SNAPSHOT_STATE_VERSION: std::sync::atomic::AtomicU64 =
+  std::sync::atomic::AtomicU64::new(1);
+
+pub(super) fn next_snapshot_state_version() -> u64 {
+  SNAPSHOT_STATE_VERSION.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+}
+
+/// Result of saving settings. Other snapshot fields are unchanged, so callers
+/// receive only the committed settings instead of cloning the whole snapshot.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsUpdateResult {
+  pub settings: AppSettings,
+}
+
 pub struct ManagerSnapshot {
   #[serde(default)]
   pub state_version: u64,
@@ -2291,12 +2306,9 @@ impl SessionManager {
       })
       .collect::<Vec<_>>();
 
-    static SNAPSHOT_STATE_VERSION: std::sync::atomic::AtomicU64 =
-      std::sync::atomic::AtomicU64::new(1);
-
     let started = std::time::Instant::now();
     let result = ManagerSnapshot {
-      state_version: SNAPSHOT_STATE_VERSION.fetch_add(1, std::sync::atomic::Ordering::SeqCst),
+      state_version: next_snapshot_state_version(),
       platform: current_platform_name(),
       providers,
       accounts: locked.store.accounts.clone(),

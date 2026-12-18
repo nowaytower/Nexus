@@ -1100,33 +1100,50 @@ body,
 }
 
 .quota-bar-track {
+  appearance: none;
+  -webkit-appearance: none;
+  border: 0;
+  padding: 0;
   flex: 1 1 0;
   min-width: 60px;
   height: 6px;
   border-radius: 9999px;
-  background: #E5E7EB;
+  background: var(--quota-track, #E5E7EB);
   overflow: hidden;
+  --quota-fill: linear-gradient(90deg, #34D399, #10B981);
+}
+
+.quota-bar-track.level-warn {
+  --quota-fill: linear-gradient(90deg, #FBBF24, #F59E0B);
+}
+
+.quota-bar-track.level-danger,
+.quota-bar-track.critical {
+  --quota-fill: linear-gradient(90deg, #F87171, #EF4444);
 }
 
 :root[data-theme="dark"] .quota-bar-track {
+  --quota-track: #2b3544;
   background: #2b3544;
 }
 
-.quota-bar-fill {
-  height: 100%;
-  min-width: 0;
-  border-radius: 9999px;
-  background: linear-gradient(90deg, #34D399, #10B981);
+.quota-bar-track::-webkit-progress-bar,
+.wx-quota-bar::-webkit-progress-bar {
+  border-radius: inherit;
+  background: var(--quota-track, #E5E7EB);
+}
+
+.quota-bar-track::-webkit-progress-value,
+.wx-quota-bar::-webkit-progress-value {
+  border-radius: inherit;
+  background: var(--quota-fill);
   transition: width 0.3s ease;
 }
 
-.quota-bar-fill.level-warn {
-  background: linear-gradient(90deg, #FBBF24, #F59E0B);
-}
-
-.quota-bar-fill.level-danger,
-.quota-bar-fill.critical {
-  background: linear-gradient(90deg, #F87171, #EF4444);
+.quota-bar-track::-moz-progress-bar,
+.wx-quota-bar::-moz-progress-bar {
+  border-radius: inherit;
+  background: var(--quota-fill);
 }
 
 .row-ops {
@@ -8276,39 +8293,35 @@ body,
 }
 
 .wx-quota-bar {
+  appearance: none;
+  -webkit-appearance: none;
+  display: block;
+  border: 0;
+  padding: 0;
   flex: 1 1 42px;
   min-width: 28px;
   max-width: 100%;
   height: 6px;
   border-radius: 9999px;
-  background: #E5E7EB;
+  background: var(--quota-track, #E5E7EB);
   overflow: hidden;
   box-sizing: border-box;
   transition: background 0.2s ease;
+  --quota-fill: linear-gradient(90deg, #34D399, #10B981);
 }
 
 :root[data-theme="dark"] .wx-quota-bar {
+  --quota-track: #2b3544;
   background: #2b3544;
 }
 
-.wx-quota-bar > i {
-  display: block;
-  width: 0;
-  height: 100%;
-  max-width: 100%;
-  min-width: 0;
-  border-radius: 9999px;
-  transition: width 0.3s ease;
-  background: linear-gradient(90deg, #34D399, #10B981);
+.wx-quota-bar.level-warn {
+  --quota-fill: linear-gradient(90deg, #FBBF24, #F59E0B);
 }
 
-.wx-quota-bar.level-warn > i {
-  background: linear-gradient(90deg, #FBBF24, #F59E0B);
-}
-
-.wx-quota-bar.level-danger > i,
-.wx-quota-bar.limited > i {
-  background: linear-gradient(90deg, #F87171, #EF4444);
+.wx-quota-bar.level-danger,
+.wx-quota-bar.limited {
+  --quota-fill: linear-gradient(90deg, #F87171, #EF4444);
 }
 
 .wx-quota-pct {
@@ -15518,6 +15531,7 @@ body.wx-split-dragging {
   background: #E5E7EB;
 }
 :root[data-theme="dark"] .contacts-quota-row .wx-quota-bar {
+  --quota-track: #2b3544;
   background: #2b3544;
 }
 .contacts-quota-row .wx-quota-bar.empty {

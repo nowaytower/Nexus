@@ -32,6 +32,7 @@ mod updater;
 use platform::ProxyTestResult;
 use session_manager::{
   CachedMediaPayload, ImportSyncBundleResponse, ManagerSnapshot, ScanQrResult, SessionManager,
+  SettingsUpdateResult,
   APP_TITLE,
 };
 use site_adapters::SiteAdaptersSnapshot;
@@ -1377,7 +1378,7 @@ async fn update_app_settings(
   translation_target_lang: Option<String>,
   translation_secondary_lang: Option<String>,
   translation_muse_uuids: Option<Vec<String>>,
-) -> Result<ManagerSnapshot, String> {
+) -> Result<SettingsUpdateResult, String> {
   if webview.label() != "manager" {
     return Err("仅账号管理页可以修改应用设置".to_string());
   }

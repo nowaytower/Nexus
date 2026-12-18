@@ -3,6 +3,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter};
+use serde::Serialize;
+use serde_json::{Map, Value};
 
 /// Minimum interval for coalescing bursts of `manager-state-changed` events.
 /// The first snapshot in an idle period is still emitted synchronously.
@@ -19,6 +21,7 @@ pub(crate) const SNAPSHOT_EMIT_WINDOW: Duration = Duration::from_millis(32);
 pub(crate) struct SnapshotEmitCoalescer {
   in_window: AtomicBool,
   pending: Mutex<Option<ManagerSnapshot>>,
+  last_emitted: Mutex<Option<Value>>,
 }
 
 impl SnapshotEmitCoalescer {
@@ -26,6 +29,7 @@ impl SnapshotEmitCoalescer {
     Self {
       in_window: AtomicBool::new(false),
       pending: Mutex::new(None),
+      last_emitted: Mutex::new(None),
     }
   }
 
@@ -66,6 +70,51 @@ impl SnapshotEmitCoalescer {
 
   fn emit_now(&self, app: &AppHandle, snapshot: &ManagerSnapshot) {
     crate::observability::record_snapshot_emit(snapshot);
-    let _ = app.emit("manager-state-changed", snapshot);
+    let Ok(current) = serde_json::to_value(snapshot) else {
+      *self.last_emitted.lock().unwrap_or_else(|e| e.into_inner()) = None;
+      let _ = app.emit("manager-state-changed", snapshot);
+      return;
+    };
+    let mut last = self.last_emitted.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(previous) = last.as_ref() else {
+      *last = Some(current);
+      let _ = app.emit("manager-state-changed", snapshot);
+      return;
+    };
+    let (Some(base), Some(version)) = (
+      previous.get("stateVersion").and_then(Value::as_u64),
+      current.get("stateVersion").and_then(Value::as_u64),
+    ) else {
+      *last = Some(current);
+      let _ = app.emit("manager-state-changed", snapshot);
+      return;
+    };
+    if version <= base {
+      return;
+    }
+    let (Some(old_fields), Some(new_fields)) = (previous.as_object(), current.as_object()) else {
+      *last = Some(current);
+      let _ = app.emit("manager-state-changed", snapshot);
+      return;
+    };
+    let changes: Map<String, Value> = new_fields
+      .iter()
+      .filter(|(key, value)| old_fields.get(*key) != Some(*value))
+      .map(|(key, value)| (key.clone(), value.clone()))
+      .collect();
+    let patch = SnapshotPatch { base_version: base, state_version: version, changes };
+    *last = Some(current);
+    drop(last);
+    let _ = app.emit("manager-state-patch", patch);
   }
+}
+
+/// Wire-level delta for an already initialized manager UI. Unchanged large
+/// collections (accounts, chats, notes, templates) are not serialized again.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SnapshotPatch {
+  base_version: u64,
+  state_version: u64,
+  changes: Map<String, Value>,
 }
