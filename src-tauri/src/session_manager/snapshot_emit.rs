@@ -111,7 +111,7 @@ impl SnapshotEmitCoalescer {
 
 /// Wire-level delta for an already initialized manager UI. Unchanged large
 /// collections (accounts, chats, notes, templates) are not serialized again.
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct SnapshotPatch {
   base_version: u64,
