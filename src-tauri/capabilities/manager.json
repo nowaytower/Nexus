@@ -171,6 +171,8 @@
     "allow-get-data-dir-info",
     "allow-apply-data-directory",
     "allow-pick-data-directory",
+    "allow-get-webview-cache-status",
+    "allow-clear-webview-cache",
     "allow-get-desktop-queue-status",
     "allow-record-telemetry-feature",
     "allow-record-client-diagnostic-log",

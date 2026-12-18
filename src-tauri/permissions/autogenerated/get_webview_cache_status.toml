@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-get-webview-cache-status"
+description = "Enables the get_webview_cache_status command without any pre-configured scope."
+commands.allow = ["get_webview_cache_status"]
+
+[[permission]]
+identifier = "deny-get-webview-cache-status"
+description = "Denies the get_webview_cache_status command without any pre-configured scope."
+commands.deny = ["get_webview_cache_status"]

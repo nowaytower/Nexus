@@ -3214,6 +3214,30 @@ fn get_data_dir_info(app: tauri::AppHandle) -> DataDirInfo {
   }
 }
 
+/// Inspect only the regenerable WebView2 cache directories. The scan and any
+/// deletion run off the UI thread because Chromium profiles can be large.
+#[tauri::command]
+async fn get_webview_cache_status(
+  app: tauri::AppHandle,
+) -> Result<webview_cache_maintenance::WebviewCacheStatus, String> {
+  let data_dir = resolve_app_data_dir(&app);
+  tauri::async_runtime::spawn_blocking(move || webview_cache_maintenance::cache_status(&data_dir))
+    .await
+    .map_err(|err| format!("读取 WebView2 缓存信息失败：{err}"))
+}
+
+#[tauri::command]
+async fn clear_webview_cache(
+  app: tauri::AppHandle,
+) -> Result<webview_cache_maintenance::WebviewCacheClearResult, String> {
+  let data_dir = resolve_app_data_dir(&app);
+  tauri::async_runtime::spawn_blocking(move || {
+    webview_cache_maintenance::clear_reclaimable_caches(&data_dir)
+  })
+  .await
+  .map_err(|err| format!("清理 WebView2 缓存失败：{err}"))
+}
+
 fn copy_data_dir_tolerant(src: &std::path::Path, dst: &std::path::Path, files: &mut u64, bytes: &mut u64) {
   let Ok(rd) = std::fs::read_dir(src) else { return };
   for ent in rd.flatten() {
@@ -3542,9 +3566,7 @@ pub fn run() {
           .hidden_title(true);
         #[cfg(windows)]
         let main_window_builder = main_window_builder
-          .decorations(false)
-          .transparent(true)
-          .no_redirection_bitmap(true);
+          .decorations(false);
         let main_window = main_window_builder.build()?;
         let initial_zoom = session_mgr.ui_zoom_factor();
         #[cfg(target_os = "macos")]
@@ -3562,9 +3584,6 @@ pub fn run() {
                 || url.domain() == Some("tauri.localhost")
                 || (cfg!(dev) && url.host_str() == Some("localhost"))
             });
-        #[cfg(windows)]
-        let manager_builder = manager_builder.transparent(true);
-
         let _manager_wv = main_window.add_child(
           manager_builder,
           tauri::LogicalPosition::new(0.0, 0.0),
@@ -3700,6 +3719,8 @@ pub fn run() {
       get_data_dir_info,
       apply_data_directory,
       pick_data_directory,
+      get_webview_cache_status,
+      clear_webview_cache,
       get_manager_state,
       select_provider,
       add_account,

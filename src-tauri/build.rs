@@ -163,6 +163,8 @@ const APP_COMMANDS: &[&str] = &[
   "get_data_dir_info",
   "apply_data_directory",
   "pick_data_directory",
+  "get_webview_cache_status",
+  "clear_webview_cache",
   "get_desktop_queue_status",
   "record_telemetry_feature",
   "record_client_diagnostic_log",

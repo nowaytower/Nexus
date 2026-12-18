@@ -16358,3 +16358,327 @@ body {
   transition: none !important;
   scroll-behavior: auto !important;
 }
+
+/* Compact solid client: the native window paints an opaque canvas. */
+html[data-platform="windows"],
+html[data-platform="windows"] body,
+html[data-platform="windows"] #app {
+  background: #f4f5f7 !important;
+}
+
+html[data-platform="windows"] .desktop-shell.wx-desktop {
+  width: 100vw !important;
+  height: 100vh !important;
+  clip-path: none !important;
+  border-radius: 0 !important;
+  background: var(--maam-surface) !important;
+}
+
+.desktop-shell.wx-desktop .wx-top-edge-drag {
+  display: none !important;
+}
+
+.desktop-shell.wx-desktop .wx-rail.lg-dock-rail {
+  flex: 0 0 64px !important;
+  width: 64px !important;
+  padding: 8px 6px 10px !important;
+  gap: 6px !important;
+  border: 0 !important;
+  border-right: 1px solid var(--maam-border) !important;
+  border-radius: 0 !important;
+  background: var(--maam-rail) !important;
+  box-shadow: none !important;
+}
+
+.desktop-shell.wx-desktop .wx-rail-nav {
+  width: 100% !important;
+  gap: 4px !important;
+}
+
+.desktop-shell.wx-desktop .wx-rail-btn,
+.desktop-shell.wx-desktop .wx-rail-util-btn {
+  width: 38px !important;
+  height: 38px !important;
+  border-radius: 8px !important;
+  background: transparent !important;
+  color: var(--maam-text-secondary) !important;
+  box-shadow: none !important;
+}
+
+.desktop-shell.wx-desktop .wx-rail-btn:hover,
+.desktop-shell.wx-desktop .wx-rail-util-btn:hover {
+  background: var(--maam-subtle) !important;
+  color: var(--maam-text) !important;
+}
+
+.desktop-shell.wx-desktop .wx-rail-btn.active,
+.desktop-shell.wx-desktop .wx-rail-btn[aria-current="page"] {
+  background: var(--maam-accent-soft) !important;
+  color: var(--maam-accent) !important;
+}
+
+.desktop-shell.wx-desktop .wx-middle-col {
+  border-right: 1px solid var(--maam-border) !important;
+  border-radius: 0 !important;
+  background: var(--maam-sidebar) !important;
+  box-shadow: none !important;
+}
+
+.desktop-shell.wx-desktop .wx-search-bar,
+.desktop-shell.wx-desktop .wx-middle-col .wx-search-bar {
+  min-height: 44px !important;
+  height: 44px !important;
+  padding: 6px 9px !important;
+  gap: 6px !important;
+  background: var(--maam-sidebar) !important;
+  border-bottom: 1px solid var(--maam-border) !important;
+  box-shadow: none !important;
+}
+
+.desktop-shell.wx-desktop .wx-search-box {
+  height: 30px !important;
+  border: 1px solid var(--maam-border) !important;
+  border-radius: 7px !important;
+  background: var(--maam-surface) !important;
+  box-shadow: none !important;
+}
+
+.desktop-shell.wx-desktop .wx-chat-row,
+.desktop-shell.wx-desktop .wx-contact-row {
+  gap: 8px !important;
+  min-height: 0 !important;
+  padding: 8px 9px !important;
+  border: 0 !important;
+  border-radius: 8px !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+.desktop-shell.wx-desktop .wx-chat-row:hover,
+.desktop-shell.wx-desktop .wx-contact-row:hover {
+  background: var(--maam-subtle) !important;
+}
+
+.desktop-shell.wx-desktop .wx-chat-row.active,
+.desktop-shell.wx-desktop .wx-contact-row.active {
+  background: var(--maam-accent-soft) !important;
+  box-shadow: inset 3px 0 0 var(--maam-accent) !important;
+}
+
+.desktop-shell.wx-desktop .wx-chat-body {
+  gap: 4px !important;
+  min-width: 0 !important;
+}
+
+.desktop-shell.wx-desktop .wx-chat-top {
+  gap: 5px !important;
+  min-width: 0 !important;
+}
+
+.desktop-shell.wx-desktop .wx-chat-name,
+.desktop-shell.wx-desktop .wx-contact-name {
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+  line-height: 1.3 !important;
+}
+
+.desktop-shell.wx-desktop .wx-brand-tag {
+  padding: 1px 5px !important;
+  border: 1px solid var(--maam-border) !important;
+  border-radius: 4px !important;
+  background: var(--maam-surface) !important;
+  color: var(--maam-text-secondary) !important;
+  font-size: 9.5px !important;
+  line-height: 1.5 !important;
+}
+
+.desktop-shell.wx-desktop .wx-chat-time {
+  color: var(--maam-text-muted) !important;
+  font-size: 10px !important;
+}
+
+.desktop-shell.wx-desktop .wx-chat-sub,
+.desktop-shell.wx-desktop .wx-contact-sub {
+  color: var(--maam-text-secondary) !important;
+  font-size: 10.5px !important;
+  line-height: 1.35 !important;
+}
+
+/* Solid canvas and compact message typography. */
+.desktop-shell.wx-desktop .wx-stage,
+.desktop-shell.wx-desktop .wx-stage-webview,
+.desktop-shell.wx-desktop .wx-stage-primary,
+.desktop-shell.wx-desktop .group-chat-stage {
+  background: var(--maam-surface) !important;
+}
+
+.desktop-shell.wx-desktop .wx-stage-header,
+.desktop-shell.wx-desktop .group-chat-header,
+.desktop-shell.wx-desktop .cue-direct-header {
+  background: var(--maam-surface) !important;
+  border-bottom: 1px solid var(--maam-border) !important;
+  box-shadow: none !important;
+}
+
+.desktop-shell.wx-desktop .group-messages {
+  gap: 12px !important;
+  padding: 16px 18px !important;
+  background: var(--maam-surface) !important;
+}
+
+.desktop-shell.wx-desktop .group-msg {
+  max-width: 84% !important;
+  gap: 0 !important;
+}
+
+.desktop-shell.wx-desktop .group-msg-avatar,
+.desktop-shell.wx-desktop .group-msg-avatar-btn,
+.desktop-shell.wx-desktop .group-msg-meta,
+.desktop-shell.wx-desktop .group-msg-head,
+.desktop-shell.wx-desktop .group-msg-name {
+  display: none !important;
+}
+
+.desktop-shell.wx-desktop .group-msg-main,
+.desktop-shell.wx-desktop .group-msg-col {
+  min-width: 0 !important;
+  gap: 0 !important;
+}
+
+.desktop-shell.wx-desktop .group-msg .group-bubble,
+.desktop-shell.wx-desktop .group-msg.user .group-bubble,
+.desktop-shell.wx-desktop .group-msg.assistant .group-bubble {
+  max-width: 100% !important;
+  padding: 8px 11px !important;
+  border: 1px solid #e8ebf0 !important;
+  border-radius: 8px !important;
+  background: #f3f4f6 !important;
+  color: #111827 !important;
+  box-shadow: none !important;
+}
+
+.desktop-shell.wx-desktop .group-bubble .group-msg-text {
+  font-size: 12.5px !important;
+  line-height: 1.6 !important;
+}
+
+.desktop-shell.wx-desktop .group-composer,
+.desktop-shell.wx-desktop .wx-group-composer {
+  gap: 6px !important;
+  padding: 8px 12px 10px !important;
+  border-top: 1px solid var(--maam-border) !important;
+  border-radius: 0 !important;
+  background: var(--maam-surface) !important;
+  box-shadow: none !important;
+}
+
+.desktop-shell.wx-desktop .group-input-row {
+  align-items: flex-end !important;
+  gap: 6px !important;
+  min-height: 44px !important;
+  padding: 5px 6px !important;
+  border: 1px solid var(--maam-border-strong) !important;
+  border-radius: 10px !important;
+  background: var(--maam-surface) !important;
+  box-shadow: none !important;
+}
+
+.desktop-shell.wx-desktop .group-input-row:focus-within {
+  border-color: var(--maam-accent) !important;
+}
+
+.desktop-shell.wx-desktop .group-input-row .composer-input-box {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+.desktop-shell.wx-desktop .group-input-row .group-chat-input {
+  min-height: 32px !important;
+  padding: 7px 4px !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: var(--maam-text) !important;
+  font-size: 12.5px !important;
+  line-height: 1.5 !important;
+  box-shadow: none !important;
+}
+
+.desktop-shell.wx-desktop .group-composer .direct-attach-btn {
+  flex: 0 0 30px !important;
+  width: 30px !important;
+  height: 30px !important;
+  min-width: 30px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 7px !important;
+  background: transparent !important;
+  color: var(--maam-text-secondary) !important;
+  box-shadow: none !important;
+}
+
+.desktop-shell.wx-desktop .group-composer .direct-attach-btn:hover {
+  background: var(--maam-subtle) !important;
+  color: var(--maam-text) !important;
+}
+
+.desktop-shell.wx-desktop .group-composer .group-send-btn {
+  flex: 0 0 auto !important;
+  height: 32px !important;
+  min-width: 48px !important;
+  margin: 0 !important;
+  padding: 0 12px !important;
+  border: 1px solid var(--maam-accent) !important;
+  border-radius: 7px !important;
+  background: var(--maam-accent) !important;
+  color: #ffffff !important;
+  font-size: 12px !important;
+  box-shadow: none !important;
+}
+
+.desktop-shell.wx-desktop .group-composer .group-send-btn:hover:not(:disabled) {
+  background: var(--maam-accent-hover) !important;
+}
+
+.desktop-shell.wx-desktop .wx-workspace-body {
+  min-width: 0 !important;
+  min-height: 0 !important;
+  background: var(--maam-surface) !important;
+}
+
+.cache-maintenance-section .cache-status-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  color: var(--maam-text-secondary);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.cache-maintenance-section .cache-message {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.settings-modal-card .cache-maintenance-section {
+  margin: 0 !important;
+  padding: 10px 0 !important;
+  border: 0 !important;
+  border-bottom: 1px solid var(--maam-border) !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+}
+
+.settings-modal-card .cache-maintenance-section .mini-test-btn {
+  flex: 0 0 auto;
+  height: 30px;
+  min-height: 30px;
+  padding: 0 11px;
+  border-radius: 6px;
+  font-size: 11.5px;
+}

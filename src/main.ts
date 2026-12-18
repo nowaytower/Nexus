@@ -627,6 +627,15 @@ type ModalMode =
       dataDirPicking?: boolean;
       dataDirSaving?: boolean;
       dataDirMessage?: string | null;
+      cacheStatus?: {
+        cacheBytes: number;
+        cacheDirCount: number;
+        profileCount: number;
+        lastCleanedAtMs: number | null;
+        autoCleanDays: number;
+      } | null;
+      cacheBusy?: boolean;
+      cacheMessage?: string | null;
       replyNotificationEnabled: boolean;
       replySoundEnabled: boolean;
       replySoundPreset: string;
@@ -4990,7 +4999,7 @@ function renderDesktopChatsTab(state: ManagerSnapshot, query: string): string {
     const id = `acc:${acc.providerId}:${acc.uuid}`;
     const pinned = desktopPinnedIds.has(id);
     const isAlertSub = presence.state === "offline" || presence.state === "limited";
-    let preview = lightweight ? t("⚡ 轻量原生对话") : t("网页隔离会话");
+    let preview = "";
     if (presence.state === "offline") {
       preview = pageError ? tBackend(pageError) : t("登录态失效，请重登");
     } else if (presence.state === "limited" && !lastDirect) {
@@ -5001,8 +5010,6 @@ function renderDesktopChatsTab(state: ManagerSnapshot, query: string): string {
         : t("[附件 {0}]", lastDirect.media?.length ?? 1);
     } else if (!sidebarQuota && acc.quotaText) {
       preview = tBackend(acc.quotaText);
-    } else if (sidebarQuota) {
-      preview = lightweight ? t("点击开始对话") : t("点击打开会话");
     }
     const latestDirectTs = latestMessageTimestamp(directChat?.messages);
     const timeMs = latestDirectTs || acc.createdAtMs;
@@ -5034,7 +5041,7 @@ function renderDesktopChatsTab(state: ManagerSnapshot, query: string): string {
               ${timeText ? `<span class="wx-chat-time">${escapeHtml(timeText)}</span>` : ""}
             </div>
             <div class="wx-chat-sub">
-              <span class="wx-chat-preview ${presence.state === "limited" ? "limited" : isAlertSub ? "warn" : ""}">${escapeHtml(preview)}</span>
+              ${preview ? `<span class="wx-chat-preview ${presence.state === "limited" ? "limited" : isAlertSub ? "warn" : ""}">${escapeHtml(preview)}</span>` : ""}
               <span class="wx-chat-sub-ops">
                 <button class="wx-pin-btn ${pinned ? "pinned" : ""}" data-desktop-pin-id="${escapeHtml(id)}" title="${pinned ? t("取消置顶") : t("置顶会话")}" type="button">${pinned ? t("已置顶") : t("置顶")}</button>
                 <button class="wx-chat-del-btn ${presence.state === "offline" ? "always-show" : ""}" data-provider-id="${escapeHtml(acc.providerId)}" data-remove-uuid="${escapeHtml(acc.uuid)}" title="${tHtml("移除该账号")}" type="button">${ICON_TRASH}</button>
@@ -8831,6 +8838,20 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
         ${modal.dataDirMessage ? `<div class="modal-hint" style="margin-top:7px;">${escapeHtml(modal.dataDirMessage)}</div>` : ""}
         ${modal.dataDirInfo?.envOverride ? `<div class="modal-hint" style="color:#d97706;">${tHtml("当前由环境变量 DIEHAO_PORTABLE_DIR 覆盖，界面修改不会生效。")}</div>` : ""}
       </div>
+      <div class="appearance-section cache-maintenance-section">
+        <div class="appearance-row-head">
+          <div>
+            <div class="appearance-title">${tHtml("WebView2 缓存清理")}</div>
+            <div class="appearance-sub">${tHtml("仅清理可重新生成的网页缓存；Cookie、登录状态、本地存储与账号数据不会删除。")}</div>
+          </div>
+          <button id="settings-clear-cache-btn" class="btn mini-test-btn" type="button" ${modal.cacheBusy ? "disabled" : ""}>${modal.cacheBusy ? tHtml("清理中…") : tHtml("立即清理")}</button>
+        </div>
+        <div class="cache-status-line">
+          <span>${tHtml("当前可清理：{0}", modal.cacheBusy && !modal.cacheStatus ? t("读取中…") : modal.cacheStatus ? formatBytes(modal.cacheStatus.cacheBytes) : t("—"))}</span>
+          <span>${tHtml("自动清理：每 {0} 天检查", modal.cacheStatus?.autoCleanDays ?? 3)}</span>
+        </div>
+        ${modal.cacheMessage ? `<div class="modal-hint cache-message">${escapeHtml(modal.cacheMessage)}</div>` : ""}
+      </div>
       <div class="appearance-section">
         <div class="appearance-row-head">
           <div>
@@ -9387,10 +9408,6 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
                   )
                   .join("")}
                 <div class="settings-nav-footer">
-                  <button id="settings-community-btn" class="settings-nav-link" type="button" title="${tHtml("QQ 群 1134249277 · 微信群 · Telegram 群")}">
-                    <span class="settings-nav-link-icon">${ICON_COMMUNITY}</span>
-                    <span>${tHtml("AI 交流群")}</span>
-                  </button>
                   <button id="settings-update-btn" class="settings-nav-link" type="button">
                     <span class="settings-nav-link-icon">${ICON_UPDATE}</span>
                     <span>${tHtml("检查更新")}</span>
@@ -18385,10 +18402,6 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     void setModal({ kind: "sponsor" });
   });
 
-  document.querySelector("#settings-community-btn")?.addEventListener("click", () => {
-    void openCommunityModal(false);
-  });
-
   document.querySelector("#settings-sponsor-btn")?.addEventListener("click", () => {
     void setModal({ kind: "sponsor" });
   });
@@ -19987,6 +20000,9 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       dataDirPicking: false,
       dataDirSaving: false,
       dataDirMessage: null,
+      cacheStatus: null,
+      cacheBusy: false,
+      cacheMessage: null,
       replyNotificationEnabled: state.settings.replyNotificationEnabled ?? true,
       replySoundEnabled: state.settings.replySoundEnabled ?? true,
       replySoundPreset: resolveReplySoundPreset(state.settings.replySoundPreset).id,
@@ -20052,6 +20068,25 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
               fileCount: 0,
               sizeBytes: 0,
             };
+            render();
+          }
+        });
+      void invoke<{
+        cacheBytes: number;
+        cacheDirCount: number;
+        profileCount: number;
+        lastCleanedAtMs: number | null;
+        autoCleanDays: number;
+      }>("get_webview_cache_status")
+        .then((status) => {
+          if (modal === openingModal && modal.kind === "settings") {
+            modal.cacheStatus = status;
+            render();
+          }
+        })
+        .catch((err) => {
+          if (modal === openingModal && modal.kind === "settings") {
+            modal.cacheMessage = `读取缓存信息失败：${String(err)}`;
             render();
           }
         });
@@ -20191,6 +20226,32 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       currentModal.dataDirMessage = String(err);
     } finally {
       currentModal.dataDirSaving = false;
+      if (modal === currentModal) rerenderPreservingScroll();
+    }
+  });
+  document.querySelector("#settings-clear-cache-btn")?.addEventListener("click", async () => {
+    const currentModal = modal;
+    if (currentModal.kind !== "settings" || currentModal.cacheBusy) return;
+    currentModal.cacheBusy = true;
+    currentModal.cacheMessage = null;
+    rerenderPreservingScroll();
+    try {
+      const result = await invoke<{ freedBytes: number; removed: number; failed: number }>("clear_webview_cache");
+      currentModal.cacheMessage = result.failed > 0
+        ? t("已释放 {0}，清理 {1} 个缓存目录，{2} 个目录正被占用，可在下次自动维护时重试。", formatBytes(result.freedBytes), result.removed, result.failed)
+        : t("已释放 {0}，清理 {1} 个缓存目录。", formatBytes(result.freedBytes), result.removed);
+      const status = await invoke<{
+        cacheBytes: number;
+        cacheDirCount: number;
+        profileCount: number;
+        lastCleanedAtMs: number | null;
+        autoCleanDays: number;
+      }>("get_webview_cache_status");
+      currentModal.cacheStatus = status;
+    } catch (err) {
+      currentModal.cacheMessage = String(err);
+    } finally {
+      currentModal.cacheBusy = false;
       if (modal === currentModal) rerenderPreservingScroll();
     }
   });
