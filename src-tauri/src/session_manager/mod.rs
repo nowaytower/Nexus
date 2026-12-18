@@ -73,6 +73,7 @@ mod group_chat;
 mod group_execution;
 mod media_cache;
 mod notes_desktop_tools;
+mod snapshot_emit;
 mod webview_lifecycle;
 
 #[cfg(test)]
@@ -1114,6 +1115,7 @@ pub struct SessionManager {
   #[cfg_attr(not(has_local_extensions), allow(dead_code))]
   pub(crate) im_channels: Arc<crate::im_channel::ImChannelRuntime>,
   self_hosted_rt: Arc<crate::self_hosted_sync::SelfHostedRealtimeRuntime>,
+  snapshot_emit: Arc<snapshot_emit::SnapshotEmitCoalescer>,
   group_stop_versions: std::sync::Mutex<HashMap<String, u64>>,
   pub(crate) inner: Mutex<InnerState>,
 }
@@ -1260,6 +1262,7 @@ impl SessionManager {
       #[cfg(desktop)]
       im_channels,
       self_hosted_rt,
+      snapshot_emit: Arc::new(snapshot_emit::SnapshotEmitCoalescer::new()),
       group_stop_versions: std::sync::Mutex::new(HashMap::new()),
       inner: Mutex::new(InnerState {
         storage: loaded.storage,
@@ -2291,7 +2294,8 @@ impl SessionManager {
     static SNAPSHOT_STATE_VERSION: std::sync::atomic::AtomicU64 =
       std::sync::atomic::AtomicU64::new(1);
 
-    ManagerSnapshot {
+    let started = std::time::Instant::now();
+    let result = ManagerSnapshot {
       state_version: SNAPSHOT_STATE_VERSION.fetch_add(1, std::sync::atomic::Ordering::SeqCst),
       platform: current_platform_name(),
       providers,
@@ -2343,7 +2347,9 @@ impl SessionManager {
       } else {
         Vec::new()
       },
-    }
+    };
+    crate::observability::record_snapshot_build(started.elapsed());
+    result
   }
 
   fn resolve_account_pool_route_candidates(
@@ -2724,7 +2730,7 @@ impl SessionManager {
   }
 
   pub(crate) fn emit_snapshot(&self, app: &AppHandle, snap: &ManagerSnapshot) {
-    let _ = app.emit("manager-state-changed", snap);
+    self.snapshot_emit.submit(app, snap);
   }
 
   fn emit_stream_text(app: &AppHandle, key: &str, id: &str, content: &str) -> bool {
@@ -4044,6 +4050,7 @@ impl SessionManager {
       "cloudSyncProvider": format!("{:?}", locked.store.settings.webdav.provider),
       "autoSyncEnabled": locked.store.settings.webdav.auto_sync_enabled,
       "telemetryEnabled": locked.store.settings.telemetry_enabled,
+      "snapshotPerf": crate::observability::snapshot_perf_metrics(),
     });
     (meta, official_url, official_token, locked.app_data_dir.clone())
   }

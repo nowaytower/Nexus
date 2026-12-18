@@ -34,6 +34,36 @@ function logClientDiagnostic(level: "INFO" | "WARN" | "ERROR", category: string,
   }).catch(() => {});
 }
 
+type RenderPerfMetrics = {
+  renderCount: number;
+  scheduledRenderCount: number;
+  coalescedRenderRequests: number;
+  lastRenderMs: number;
+  maxRenderMs: number;
+  totalRenderMs: number;
+};
+
+const renderPerfMetrics: RenderPerfMetrics = {
+  renderCount: 0,
+  scheduledRenderCount: 0,
+  coalescedRenderRequests: 0,
+  lastRenderMs: 0,
+  maxRenderMs: 0,
+  totalRenderMs: 0,
+};
+
+if (typeof window !== "undefined") {
+  (window as unknown as Record<string, unknown>).__maamPerfMetrics = renderPerfMetrics;
+}
+
+function recordRenderDuration(durationMs: number): void {
+  const rounded = Math.round(durationMs * 100) / 100;
+  renderPerfMetrics.renderCount += 1;
+  renderPerfMetrics.lastRenderMs = rounded;
+  renderPerfMetrics.totalRenderMs = Math.round((renderPerfMetrics.totalRenderMs + rounded) * 100) / 100;
+  if (rounded > renderPerfMetrics.maxRenderMs) renderPerfMetrics.maxRenderMs = rounded;
+}
+
 if (typeof window !== "undefined") {
   window.addEventListener("error", (ev) => {
     const msg = ev?.error instanceof Error
@@ -8767,19 +8797,19 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
             <div class="appearance-sub">${tHtml("账号、Cookie、聊天记录、数据库、浏览器扩展等保存在此目录；切换后请重启应用生效，旧目录会保留不删除。")}</div>
           </div>
         </div>
-        <div style="display:flex;gap:6px;align-items:center;margin-top:8px;">
-          <input id="modal-data-dir-current" class="modal-input" readonly value="${escapeHtml(modal.dataDirInfo?.current ?? t("加载中…"))}" style="flex:1;min-width:0;font-family:ui-monospace,Consolas,monospace;font-size:11px;" />
-          <button id="modal-data-dir-copy" class="btn mini-test-btn" type="button">${tHtml("复制路径")}</button>
+        <div class="data-dir-info-row">
+          <input id="modal-data-dir-current" class="modal-input data-dir-current-input" readonly value="${escapeHtml(modal.dataDirInfo?.current ?? t("正在读取数据目录…"))}" title="${escapeHtml(modal.dataDirInfo?.current ?? "")}" />
+          <button id="modal-data-dir-copy" class="btn mini-test-btn data-dir-copy-btn" type="button" ${modal.dataDirInfo?.current ? "" : "disabled"}>${tHtml("复制路径")}</button>
         </div>
-        <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;">
+        <div class="data-dir-mode-row">
           <button class="appearance-seg-btn ${modal.dataDirMode === "default" ? "active" : ""}" data-data-dir-mode="default" type="button">${tHtml("系统默认")}</button>
           <button class="appearance-seg-btn ${modal.dataDirMode === "portable" ? "active" : ""}" data-data-dir-mode="portable" type="button">${tHtml("程序同目录（便携）")}</button>
           <button class="appearance-seg-btn ${modal.dataDirMode === "custom" ? "active" : ""}" data-data-dir-mode="custom" type="button">${tHtml("自定义目录")}</button>
         </div>
         ${
           modal.dataDirMode === "custom"
-            ? `<div style="display:flex;gap:6px;align-items:center;margin-top:7px;">
-                <input id="modal-data-dir-custom" class="modal-input" value="${escapeHtml(modal.dataDirCustom ?? "")}" placeholder="${tHtml("例如 D:\\DiehaoData")}" style="flex:1;min-width:0;" />
+            ? `<div class="data-dir-info-row data-dir-custom-row">
+                <input id="modal-data-dir-custom" class="modal-input" value="${escapeHtml(modal.dataDirCustom ?? "")}" placeholder="${tHtml("例如 D:\\DiehaoData")}" />
                 <button id="modal-data-dir-pick" class="btn mini-test-btn" type="button" ${modal.dataDirPicking || modal.dataDirSaving ? "disabled" : ""}>${tHtml("选择文件夹…")}</button>
               </div>`
             : ""
@@ -16095,7 +16125,63 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
   `;
 }
 
+let scheduledRenderFrame: number | null = null;
+let scheduledRenderTimer: number | null = null;
+let scheduledRenderDirty = false;
+let scheduledRenderRestoreScroll = false;
+
+function flushScheduledRender(): void {
+  if (scheduledRenderFrame !== null) {
+    cancelAnimationFrame(scheduledRenderFrame);
+    scheduledRenderFrame = null;
+  }
+  if (scheduledRenderTimer !== null) {
+    window.clearTimeout(scheduledRenderTimer);
+    scheduledRenderTimer = null;
+  }
+  if (!scheduledRenderDirty) return;
+  scheduledRenderDirty = false;
+  const shouldRestoreScroll = scheduledRenderRestoreScroll;
+  scheduledRenderRestoreScroll = false;
+  renderPerfMetrics.scheduledRenderCount += 1;
+  render();
+  if (shouldRestoreScroll) restoreScrollPosition();
+}
+
+/**
+ * Coalesce high-frequency manager events into one paint. The rAF callback
+ * aligns work with the compositor; the timer is a fallback for hidden or
+ * throttled webviews that pause animation frames.
+ */
+function scheduleRender(): void {
+  if (scheduledRenderDirty) {
+    renderPerfMetrics.coalescedRenderRequests += 1;
+    return;
+  }
+  scheduledRenderDirty = true;
+  if (typeof requestAnimationFrame === "function") {
+    scheduledRenderFrame = requestAnimationFrame(() => {
+      scheduledRenderFrame = null;
+      flushScheduledRender();
+    });
+  }
+  scheduledRenderTimer = window.setTimeout(() => {
+    scheduledRenderTimer = null;
+    flushScheduledRender();
+  }, 48);
+}
+
 function render(): void {
+  const startedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
+  try {
+    renderSnapshotToDom();
+  } finally {
+    const endedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
+    recordRenderDuration(endedAt - startedAt);
+  }
+}
+
+function renderSnapshotToDom(): void {
   const root = document.querySelector<HTMLElement>("#app");
   if (!root || !snapshot) return;
   document.documentElement.dataset.platform = snapshot.platform;
@@ -20053,7 +20139,8 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
   document.querySelector("#modal-data-dir-copy")?.addEventListener("click", () => {
     if (modal.kind !== "settings") return;
     const path = modal.dataDirInfo?.current ?? "";
-    if (path) void navigator.clipboard?.writeText(path);
+    if (!path) return;
+    void navigator.clipboard?.writeText(path);
     modal.dataDirMessage = t("已复制数据目录路径");
     rerenderPreservingScroll();
   });
@@ -27527,9 +27614,38 @@ async function bootstrap(): Promise<void> {
     const container = document.querySelector<HTMLElement>(`.group-messages[data-chat-scroll-key="${CSS.escape(key)}"]`);
     if (!container) return;
     const body = container.querySelector<HTMLElement>(`.group-msg[data-msg-id="${CSS.escape(id)}"] .group-msg-text`);
-    if (!body || (group ? groupSearchQuery : directSearchQuery)) {
-      if (imeComposing) pendingRenderAfterComposition = true;
-      else rerenderPreservingScroll();
+    const searchQuery = (group ? groupSearchQuery : directSearchQuery).trim().toLowerCase();
+    const matchesSearch =
+      !searchQuery ||
+      content.toLowerCase().includes(searchQuery) ||
+      (message.senderName ?? "").toLowerCase().includes(searchQuery);
+    if (imeComposing && (searchQuery || !body)) {
+      pendingRenderAfterComposition = true;
+      return;
+    }
+    if (searchQuery) {
+      if (body && matchesSearch) {
+        // Streaming inside an active search only needs to repaint the visible
+        // message body; never rebuild the whole application for every chunk.
+        const atBottom = chatScrollStates[key]?.atBottom ?? true;
+        body.innerHTML = renderMessageTextWithMentions(
+          content,
+          group ? computeGroupMemberAliasesForRender(snapshot, group) : []
+        );
+        if (atBottom) setChatScrollTopProgrammatically(container, container.scrollHeight, true);
+        return;
+      }
+      if (matchesSearch || body) {
+        // Entering/leaving the filtered result set is rare; coalesce that full
+        // refresh to a frame instead of doing it once per streamed token.
+        scheduleRender();
+      }
+      return;
+    }
+    if (!body) {
+      // The first text chunk can beat the message's DOM node. Coalesce a
+      // refresh instead of dropping that chunk when there is no active search.
+      scheduleRender();
       return;
     }
     const atBottom = chatScrollStates[key]?.atBottom ?? true;
@@ -27645,8 +27761,11 @@ async function bootstrap(): Promise<void> {
     if (snapshot!.activeAccount || !snapshot!.switchingAccount) {
       optimisticSwitching = null;
     }
-    render();
-    restoreScrollPosition();
+    // Snapshot payloads can arrive in bursts (background sync, streaming
+    // status, quota refresh). Accept the newest snapshot immediately and paint
+    // at most once per animation frame.
+    scheduledRenderRestoreScroll = true;
+    scheduleRender();
       }),
       3000,
       "listen:manager-state-changed"

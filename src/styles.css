@@ -8264,21 +8264,26 @@ body,
 
 .wx-quota-strip {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
-  column-gap: 8px;
+  column-gap: 7px;
+  row-gap: 4px;
+  width: 100%;
+  max-width: 100%;
   min-width: 0;
   margin-top: 4px;
   line-height: 1.25;
 }
 
 .wx-quota-bar {
-  flex: 1 1 0;
-  min-width: 60px;
+  flex: 1 1 42px;
+  min-width: 28px;
+  max-width: 100%;
   height: 6px;
   border-radius: 9999px;
   background: #E5E7EB;
   overflow: hidden;
+  box-sizing: border-box;
   transition: background 0.2s ease;
 }
 
@@ -8288,7 +8293,9 @@ body,
 
 .wx-quota-bar > i {
   display: block;
+  width: 0;
   height: 100%;
+  max-width: 100%;
   min-width: 0;
   border-radius: 9999px;
   transition: width 0.3s ease;
@@ -8305,7 +8312,7 @@ body,
 }
 
 .wx-quota-pct {
-  flex: 0 0 4.4ch;
+  flex: 0 0 auto;
   min-width: 4.4ch;
   text-align: right;
   font-size: 11px;
@@ -8317,7 +8324,7 @@ body,
 
 .wx-quota-extra {
   flex: 0 0 auto;
-  min-width: 96px;
+  min-width: 0;
   text-align: center;
   padding: 1px 6px;
   border-radius: 999px;
@@ -8381,12 +8388,12 @@ body,
 }
 
 .wx-quota-reset {
-  margin-left: 0;
-  flex: 0 0 78px;
-  max-width: 78px;
+  margin-left: auto;
+  flex: 0 0 auto;
+  max-width: 100%;
   text-align: right;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow: visible;
+  text-overflow: clip;
   font-size: 10.5px;
   font-variant-numeric: tabular-nums;
   color: var(--wx-text-muted, var(--text-muted));
@@ -10778,13 +10785,23 @@ body.wx-col-resizing * {
 }
 
 .wx-middle-col.is-narrow .wx-quota-bar {
-  flex: 1 1 0;
-  min-width: 60px;
+  flex: 1 1 34px;
+  min-width: 24px;
 }
 
-.wx-middle-col.is-narrow .wx-quota-note,
-.wx-middle-col.is-narrow .wx-quota-reset {
+.wx-middle-col.is-narrow .wx-quota-strip {
+  column-gap: 5px;
+}
+
+.wx-middle-col.is-narrow .wx-quota-note {
   display: none;
+}
+
+.wx-middle-col.is-narrow .wx-quota-reset {
+  display: inline-flex;
+  flex: 0 0 auto;
+  max-width: 100%;
+  white-space: nowrap;
 }
 
 .wx-middle-col.is-narrow .wx-quota-extra {
@@ -12980,6 +12997,50 @@ body.wx-col-resizing * {
   border-radius: 12px;
   border: 1px solid var(--border);
   background: rgba(127, 127, 127, 0.04);
+}
+
+.data-dir-info-row {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  margin-top: 8px;
+}
+
+.data-dir-info-row .modal-input {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+}
+
+.data-dir-info-row .mini-test-btn {
+  flex: 0 0 auto;
+  height: 36px;
+}
+
+.data-dir-current-input {
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 11px;
+  text-overflow: ellipsis;
+}
+
+.data-dir-copy-btn {
+  padding: 0 9px;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.data-dir-mode-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.data-dir-custom-row {
+  margin-top: 7px;
 }
 
 .appearance-row-head {

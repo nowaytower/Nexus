@@ -167,6 +167,15 @@
     "allow-delete-mcp-server",
     "allow-test-mcp-server",
     "allow-pick-local-attachment-files",
-    "allow-stop-group-relay"
+    "allow-stop-group-relay",
+    "allow-get-data-dir-info",
+    "allow-apply-data-directory",
+    "allow-pick-data-directory",
+    "allow-get-desktop-queue-status",
+    "allow-record-telemetry-feature",
+    "allow-record-client-diagnostic-log",
+    "allow-build-diagnostic-preview",
+    "allow-export-diagnostic-bundle",
+    "allow-submit-diagnostic-report"
   ]
 }

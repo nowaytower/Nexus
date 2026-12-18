@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-record-telemetry-feature"
+description = "Enables the record_telemetry_feature command without any pre-configured scope."
+commands.allow = ["record_telemetry_feature"]
+
+[[permission]]
+identifier = "deny-record-telemetry-feature"
+description = "Denies the record_telemetry_feature command without any pre-configured scope."
+commands.deny = ["record_telemetry_feature"]

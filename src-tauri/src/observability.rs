@@ -2,9 +2,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{HashMap, VecDeque};
 use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, Once, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
@@ -20,6 +20,96 @@ const MAX_FEATURE_MAP_KEYS: usize = 128;
 static TELEMETRY_ENABLED: AtomicBool = AtomicBool::new(true);
 static STATE: OnceLock<ObservabilityState> = OnceLock::new();
 static PANIC_HOOK_ONCE: Once = Once::new();
+
+// Local-only performance counters used to verify that snapshot broadcasts are
+// coalesced and to catch regressions in snapshot construction/serialization.
+static SNAPSHOT_BUILD_COUNT: AtomicU64 = AtomicU64::new(0);
+static SNAPSHOT_BUILD_TOTAL_NS: AtomicU64 = AtomicU64::new(0);
+static SNAPSHOT_BUILD_MAX_NS: AtomicU64 = AtomicU64::new(0);
+static SNAPSHOT_EMIT_COUNT: AtomicU64 = AtomicU64::new(0);
+static SNAPSHOT_EMIT_MERGED_COUNT: AtomicU64 = AtomicU64::new(0);
+static SNAPSHOT_EMIT_TOTAL_BYTES: AtomicU64 = AtomicU64::new(0);
+static SNAPSHOT_LAST_SIZE_BYTES: AtomicU64 = AtomicU64::new(0);
+static SNAPSHOT_MAX_SIZE_BYTES: AtomicU64 = AtomicU64::new(0);
+static SNAPSHOT_SIZE_SAMPLE_COUNT: AtomicU64 = AtomicU64::new(0);
+static SNAPSHOT_SIZE_SAMPLE_MS: AtomicU64 = AtomicU64::new(0);
+static SNAPSHOT_SIZE_SAMPLE_BYTES: AtomicU64 = AtomicU64::new(0);
+
+struct CountingWriter {
+  bytes: u64,
+}
+
+impl Write for CountingWriter {
+  fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+    self.bytes = self.bytes.saturating_add(buf.len() as u64);
+    Ok(buf.len())
+  }
+
+  fn flush(&mut self) -> io::Result<()> {
+    Ok(())
+  }
+}
+
+pub fn record_snapshot_build(duration: Duration) {
+  let nanos = duration.as_nanos().min(u64::MAX as u128) as u64;
+  SNAPSHOT_BUILD_COUNT.fetch_add(1, Ordering::Relaxed);
+  SNAPSHOT_BUILD_TOTAL_NS.fetch_add(nanos, Ordering::Relaxed);
+  SNAPSHOT_BUILD_MAX_NS.fetch_max(nanos, Ordering::Relaxed);
+}
+
+pub fn record_snapshot_emit_merged() {
+  SNAPSHOT_EMIT_MERGED_COUNT.fetch_add(1, Ordering::Relaxed);
+}
+
+pub fn record_snapshot_emit<T: Serialize>(snapshot: &T) {
+  SNAPSHOT_EMIT_COUNT.fetch_add(1, Ordering::Relaxed);
+
+  // Measure at most one payload per second (first emit included). The IPC
+  // layer already serializes every emit; sampling keeps this instrumentation
+  // from adding another full JSON pass to the hot path.
+  let now = now_ms();
+  let last = SNAPSHOT_SIZE_SAMPLE_MS.load(Ordering::Relaxed);
+  if now.saturating_sub(last) < 1_000
+    || SNAPSHOT_SIZE_SAMPLE_MS
+      .compare_exchange(last, now, Ordering::AcqRel, Ordering::Relaxed)
+      .is_err()
+  {
+    return;
+  }
+
+  let mut counter = CountingWriter { bytes: 0 };
+  let _ = serde_json::to_writer(&mut counter, snapshot);
+  let bytes = counter.bytes;
+  SNAPSHOT_EMIT_TOTAL_BYTES.fetch_add(bytes, Ordering::Relaxed);
+  SNAPSHOT_LAST_SIZE_BYTES.store(bytes, Ordering::Relaxed);
+  SNAPSHOT_MAX_SIZE_BYTES.fetch_max(bytes, Ordering::Relaxed);
+  SNAPSHOT_SIZE_SAMPLE_COUNT.fetch_add(1, Ordering::Relaxed);
+  SNAPSHOT_SIZE_SAMPLE_BYTES.store(bytes, Ordering::Relaxed);
+}
+
+pub fn snapshot_perf_metrics() -> Value {
+  let builds = SNAPSHOT_BUILD_COUNT.load(Ordering::Relaxed).max(1);
+  let samples = SNAPSHOT_SIZE_SAMPLE_COUNT.load(Ordering::Relaxed);
+  json!({
+    "snapshotBuildCount": SNAPSHOT_BUILD_COUNT.load(Ordering::Relaxed),
+    "snapshotBuildAvgMs": SNAPSHOT_BUILD_TOTAL_NS.load(Ordering::Relaxed) as f64 / builds as f64 / 1_000_000.0,
+    "snapshotBuildMaxMs": SNAPSHOT_BUILD_MAX_NS.load(Ordering::Relaxed) as f64 / 1_000_000.0,
+    "snapshotEmitCount": SNAPSHOT_EMIT_COUNT.load(Ordering::Relaxed),
+    "snapshotEmitMergedCount": SNAPSHOT_EMIT_MERGED_COUNT.load(Ordering::Relaxed),
+    "snapshotEmitAvgSampledBytes": if samples > 0 {
+      Value::from(SNAPSHOT_EMIT_TOTAL_BYTES.load(Ordering::Relaxed) / samples)
+    } else {
+      Value::Null
+    },
+    "snapshotLastSizeBytes": SNAPSHOT_LAST_SIZE_BYTES.load(Ordering::Relaxed),
+    "snapshotMaxSizeBytes": SNAPSHOT_MAX_SIZE_BYTES.load(Ordering::Relaxed),
+    "snapshotSizeLatestSampleBytes": if samples > 0 {
+      Value::from(SNAPSHOT_SIZE_SAMPLE_BYTES.load(Ordering::Relaxed))
+    } else {
+      Value::Null
+    },
+  })
+}
 
 struct ObservabilityState {
   app_data_dir: PathBuf,

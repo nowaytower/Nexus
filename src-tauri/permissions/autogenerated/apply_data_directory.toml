@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-apply-data-directory"
+description = "Enables the apply_data_directory command without any pre-configured scope."
+commands.allow = ["apply_data_directory"]
+
+[[permission]]
+identifier = "deny-apply-data-directory"
+description = "Denies the apply_data_directory command without any pre-configured scope."
+commands.deny = ["apply_data_directory"]
