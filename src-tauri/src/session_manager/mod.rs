@@ -102,8 +102,6 @@ pub struct DesktopWebviewRectSpec {
   pub zoom_percent: Option<u16>,
 }
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
 static SNAPSHOT_STATE_VERSION: std::sync::atomic::AtomicU64 =
   std::sync::atomic::AtomicU64::new(1);
 
@@ -119,6 +117,8 @@ pub struct SettingsUpdateResult {
   pub settings: AppSettings,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ManagerSnapshot {
   #[serde(default)]
   pub state_version: u64,
