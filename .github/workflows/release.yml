@@ -11,6 +11,12 @@ on:
         options: [release, debug]
         default: release
         required: true
+      platforms:
+        description: "Build platforms (auto / windows / android / both)"
+        type: choice
+        options: [auto, windows, android, both]
+        default: auto
+        required: false
       publish_release:
         description: Publish GitHub Release
         type: boolean
@@ -21,8 +27,56 @@ permissions:
   contents: read
 
 jobs:
+  select:
+    runs-on: ubuntu-latest
+    outputs:
+      windows: ${{ steps.pick.outputs.windows }}
+      android: ${{ steps.pick.outputs.android }}
+      mode: ${{ steps.pick.outputs.mode }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: pick
+        shell: bash
+        run: |
+          mode="${{ inputs.platforms }}"
+          [ -z "$mode" ] && mode="auto"
+          msg="$(git log -1 --pretty=%B)"
+          w=true; a=true
+          if [ "$mode" = "windows" ]; then w=true; a=false
+          elif [ "$mode" = "android" ]; then w=false; a=true
+          elif [ "$mode" = "both" ]; then w=true; a=true
+          else
+            prev="$(git tag --sort=-v:refname | grep -E '^v[0-9]' | head -n1 || true)"
+            if [ -n "$prev" ] && [ "$prev" != "${GITHUB_REF_NAME:-}" ]; then
+              files="$(git diff --name-only "$prev"..HEAD || true)"
+            else
+              files="$(git diff --name-only HEAD~1..HEAD 2>/dev/null || true)"
+            fi
+            if [ -n "$files" ]; then
+              non_doc="$(echo "$files" | grep -vE '^(docs/|README|CHANGELOG\.md$|sync-server/|sync-server-cf/|relay-worker/|website/|\.github/)' || true)"
+              shared="$(echo "$files" | grep -E '^(src/|index\.html$|package(-lock)?\.json$|src-tauri/src/|src-tauri/Cargo\.(toml|lock)$|src-tauri/tauri\.conf\.json$|src-tauri/capabilities/|src-tauri/build\.rs$|scripts/|browser-extension/|public/)' || true)"
+              android_only="$(echo "$files" | grep -E '^(src-tauri/gen/android/|src-tauri/plugins/|src-tauri/tauri\.android\.conf\.json$)' || true)"
+              windows_only="$(echo "$files" | grep -E '^(src-tauri/nsis/|src-tauri/icons/|src-tauri/tauri\.windows\.conf\.json$)' || true)"
+              if [ -z "$non_doc" ]; then w=false; a=false
+              elif [ -n "$shared" ]; then w=true; a=true
+              else w="$( [ -n "$windows_only" ] && echo true || echo false )"; a="$( [ -n "$android_only" ] && echo true || echo false )"
+              fi
+            fi
+            if echo "$msg" | grep -qE '\[skip-android\]'; then a=false; fi
+            if echo "$msg" | grep -qE '\[skip-windows\]'; then w=false; fi
+          fi
+          echo "windows=$w" >> "$GITHUB_OUTPUT"
+          echo "android=$a" >> "$GITHUB_OUTPUT"
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          echo "select: windows=$w android=$a (input=$mode)"
+
   desktop:
     name: ${{ matrix.name }}
+    needs: select
+    if: needs.select.outputs.windows == 'true'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 70
     strategy:
@@ -140,6 +194,8 @@ jobs:
 
   android:
     name: Android
+    needs: select
+    if: needs.select.outputs.android == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 70
     env:
@@ -367,8 +423,8 @@ jobs:
 
   publish:
     name: Publish Release
-    needs: [desktop, android]
-    if: always() && (github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.publish_release == true && inputs.android_variant == 'release')) && (needs.android.result == 'success' || needs.desktop.result == 'success')
+    needs: [select, desktop, android]
+    if: always() && needs.select.result == 'success' && (needs.select.outputs.windows == 'true' || needs.select.outputs.android == 'true') && (github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.publish_release == true && inputs.android_variant == 'release')) && (needs.android.result == 'success' || needs.desktop.result == 'success')
     runs-on: ubuntu-24.04
     permissions:
       contents: write

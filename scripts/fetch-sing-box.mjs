@@ -64,9 +64,21 @@ async function fetchBinaryForTarget(target, binDir) {
 
   const url = `https://github.com/SagerNet/sing-box/releases/download/v${SING_BOX_VERSION}/${spec.archive}`;
   console.log(`[sing-box] downloading ${url}`);
-  const resp = await fetch(url, { redirect: "follow" });
-  if (!resp.ok) {
-    throw new Error(`Failed to download ${url}: HTTP ${resp.status}`);
+  let resp = null;
+  let lastErr = "";
+  for (let attempt = 1; attempt <= 4; attempt++) {
+    try {
+      resp = await fetch(url, { redirect: "follow" });
+      if (resp.ok) break;
+      lastErr = `HTTP ${resp.status}`;
+    } catch (e) {
+      lastErr = String(e?.message || e);
+    }
+    console.log(`[sing-box] download attempt ${attempt}/4 failed: ${lastErr}`);
+    if (attempt < 4) await new Promise((r) => setTimeout(r, 1500 * attempt));
+  }
+  if (!resp || !resp.ok) {
+    throw new Error(`Failed to download ${url}: ${lastErr || (resp ? `HTTP ${resp.status}` : "network error")}`);
   }
   const bytes = Buffer.from(await resp.arrayBuffer());
   const tmpDir = join(binDir, `.tmp-${target}`);
