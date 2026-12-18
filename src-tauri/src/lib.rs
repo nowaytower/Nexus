@@ -3567,8 +3567,7 @@ pub fn run() {
         #[cfg(windows)]
         let main_window_builder = main_window_builder
           .decorations(false)
-          .transparent(true)
-          .no_redirection_bitmap(true);
+          .shadow(true);
         let main_window = main_window_builder.build()?;
         let initial_zoom = session_mgr.ui_zoom_factor();
         #[cfg(target_os = "macos")]
@@ -3586,8 +3585,6 @@ pub fn run() {
                 || url.domain() == Some("tauri.localhost")
                 || (cfg!(dev) && url.host_str() == Some("localhost"))
             });
-        #[cfg(windows)]
-        let manager_builder = manager_builder.transparent(true);
         let _manager_wv = main_window.add_child(
           manager_builder,
           tauri::LogicalPosition::new(0.0, 0.0),
