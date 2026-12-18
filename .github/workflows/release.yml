@@ -35,6 +35,7 @@ jobs:
       mode: ${{ steps.pick.outputs.mode }}
     steps:
       - uses: actions/checkout@v7
+        if: ${{ inputs.platforms == 'auto' || inputs.platforms == '' }}
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -43,12 +44,20 @@ jobs:
         run: |
           mode="${{ inputs.platforms }}"
           [ -z "$mode" ] && mode="auto"
-          msg="$(git log -1 --pretty=%B)"
+          if [ "$mode" != "auto" ]; then
+            if [ "$mode" = "windows" ]; then w=true; a=false
+            elif [ "$mode" = "android" ]; then w=false; a=true
+            else w=true; a=true
+            fi
+            echo "windows=$w" >> "$GITHUB_OUTPUT"
+            echo "android=$a" >> "$GITHUB_OUTPUT"
+            echo "mode=$mode" >> "$GITHUB_OUTPUT"
+            echo "select: windows=$w android=$a (input=$mode)"
+            exit 0
+          fi
+          msg="$(git log -1 --pretty=%B 2>/dev/null || true)"
           w=true; a=true
-          if [ "$mode" = "windows" ]; then w=true; a=false
-          elif [ "$mode" = "android" ]; then w=false; a=true
-          elif [ "$mode" = "both" ]; then w=true; a=true
-          else
+          if true; then
             prev="$(git tag --sort=-v:refname | grep -E '^v[0-9]' | head -n1 || true)"
             if [ -n "$prev" ] && [ "$prev" != "${GITHUB_REF_NAME:-}" ]; then
               files="$(git diff --name-only "$prev"..HEAD || true)"
