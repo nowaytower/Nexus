@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-sync-cue-agents"
+description = "Enables the sync_cue_agents command without any pre-configured scope."
+commands.allow = ["sync_cue_agents"]
+
+[[permission]]
+identifier = "deny-sync-cue-agents"
+description = "Denies the sync_cue_agents command without any pre-configured scope."
+commands.deny = ["sync_cue_agents"]

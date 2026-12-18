@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-export-protocol-capture"
+description = "Enables the export_protocol_capture command without any pre-configured scope."
+commands.allow = ["export_protocol_capture"]
+
+[[permission]]
+identifier = "deny-export-protocol-capture"
+description = "Denies the export_protocol_capture command without any pre-configured scope."
+commands.deny = ["export_protocol_capture"]

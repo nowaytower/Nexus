@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-update-webdav-auto-sync"
+description = "Enables the update_webdav_auto_sync command without any pre-configured scope."
+commands.allow = ["update_webdav_auto_sync"]
+
+[[permission]]
+identifier = "deny-update-webdav-auto-sync"
+description = "Denies the update_webdav_auto_sync command without any pre-configured scope."
+commands.deny = ["update_webdav_auto_sync"]

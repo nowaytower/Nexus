@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-open-xiaodou-sso-login"
+description = "Enables the open_xiaodou_sso_login command without any pre-configured scope."
+commands.allow = ["open_xiaodou_sso_login"]
+
+[[permission]]
+identifier = "deny-open-xiaodou-sso-login"
+description = "Denies the open_xiaodou_sso_login command without any pre-configured scope."
+commands.deny = ["open_xiaodou_sso_login"]

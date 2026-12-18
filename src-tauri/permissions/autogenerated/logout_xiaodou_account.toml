@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-logout-xiaodou-account"
+description = "Enables the logout_xiaodou_account command without any pre-configured scope."
+commands.allow = ["logout_xiaodou_account"]
+
+[[permission]]
+identifier = "deny-logout-xiaodou-account"
+description = "Denies the logout_xiaodou_account command without any pre-configured scope."
+commands.deny = ["logout_xiaodou_account"]

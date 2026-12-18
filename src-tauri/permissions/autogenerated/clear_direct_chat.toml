@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-clear-direct-chat"
+description = "Enables the clear_direct_chat command without any pre-configured scope."
+commands.allow = ["clear_direct_chat"]
+
+[[permission]]
+identifier = "deny-clear-direct-chat"
+description = "Denies the clear_direct_chat command without any pre-configured scope."
+commands.deny = ["clear_direct_chat"]

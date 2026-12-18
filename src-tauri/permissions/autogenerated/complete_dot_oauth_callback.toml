@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-complete-dot-oauth-callback"
+description = "Enables the complete_dot_oauth_callback command without any pre-configured scope."
+commands.allow = ["complete_dot_oauth_callback"]
+
+[[permission]]
+identifier = "deny-complete-dot-oauth-callback"
+description = "Denies the complete_dot_oauth_callback command without any pre-configured scope."
+commands.deny = ["complete_dot_oauth_callback"]

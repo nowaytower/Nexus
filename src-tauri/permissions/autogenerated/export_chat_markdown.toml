@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-export-chat-markdown"
+description = "Enables the export_chat_markdown command without any pre-configured scope."
+commands.allow = ["export_chat_markdown"]
+
+[[permission]]
+identifier = "deny-export-chat-markdown"
+description = "Denies the export_chat_markdown command without any pre-configured scope."
+commands.deny = ["export_chat_markdown"]

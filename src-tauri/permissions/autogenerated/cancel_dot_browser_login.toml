@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-cancel-dot-browser-login"
+description = "Enables the cancel_dot_browser_login command without any pre-configured scope."
+commands.allow = ["cancel_dot_browser_login"]
+
+[[permission]]
+identifier = "deny-cancel-dot-browser-login"
+description = "Denies the cancel_dot_browser_login command without any pre-configured scope."
+commands.deny = ["cancel_dot_browser_login"]

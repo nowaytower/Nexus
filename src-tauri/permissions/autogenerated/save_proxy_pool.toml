@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-save-proxy-pool"
+description = "Enables the save_proxy_pool command without any pre-configured scope."
+commands.allow = ["save_proxy_pool"]
+
+[[permission]]
+identifier = "deny-save-proxy-pool"
+description = "Denies the save_proxy_pool command without any pre-configured scope."
+commands.deny = ["save_proxy_pool"]

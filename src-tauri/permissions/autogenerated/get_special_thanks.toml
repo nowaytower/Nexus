@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-get-special-thanks"
+description = "Enables the get_special_thanks command without any pre-configured scope."
+commands.allow = ["get_special_thanks"]
+
+[[permission]]
+identifier = "deny-get-special-thanks"
+description = "Denies the get_special_thanks command without any pre-configured scope."
+commands.deny = ["get_special_thanks"]

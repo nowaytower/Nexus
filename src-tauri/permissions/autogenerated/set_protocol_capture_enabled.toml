@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-protocol-capture-enabled"
+description = "Enables the set_protocol_capture_enabled command without any pre-configured scope."
+commands.allow = ["set_protocol_capture_enabled"]
+
+[[permission]]
+identifier = "deny-set-protocol-capture-enabled"
+description = "Denies the set_protocol_capture_enabled command without any pre-configured scope."
+commands.deny = ["set_protocol_capture_enabled"]

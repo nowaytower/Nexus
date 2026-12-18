@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-delete-direct-chat-topic"
+description = "Enables the delete_direct_chat_topic command without any pre-configured scope."
+commands.allow = ["delete_direct_chat_topic"]
+
+[[permission]]
+identifier = "deny-delete-direct-chat-topic"
+description = "Denies the delete_direct_chat_topic command without any pre-configured scope."
+commands.deny = ["delete_direct_chat_topic"]

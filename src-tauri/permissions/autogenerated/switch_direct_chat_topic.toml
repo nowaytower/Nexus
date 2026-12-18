@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-switch-direct-chat-topic"
+description = "Enables the switch_direct_chat_topic command without any pre-configured scope."
+commands.allow = ["switch_direct_chat_topic"]
+
+[[permission]]
+identifier = "deny-switch-direct-chat-topic"
+description = "Denies the switch_direct_chat_topic command without any pre-configured scope."
+commands.deny = ["switch_direct_chat_topic"]

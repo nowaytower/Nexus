@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-send-xiaodou-sms-code"
+description = "Enables the send_xiaodou_sms_code command without any pre-configured scope."
+commands.allow = ["send_xiaodou_sms_code"]
+
+[[permission]]
+identifier = "deny-send-xiaodou-sms-code"
+description = "Denies the send_xiaodou_sms_code command without any pre-configured scope."
+commands.deny = ["send_xiaodou_sms_code"]

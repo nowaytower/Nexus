@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-test-proxy-pool"
+description = "Enables the test_proxy_pool command without any pre-configured scope."
+commands.allow = ["test_proxy_pool"]
+
+[[permission]]
+identifier = "deny-test-proxy-pool"
+description = "Denies the test_proxy_pool command without any pre-configured scope."
+commands.deny = ["test_proxy_pool"]

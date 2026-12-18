@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-check-accounts-proxy-health"
+description = "Enables the check_accounts_proxy_health command without any pre-configured scope."
+commands.allow = ["check_accounts_proxy_health"]
+
+[[permission]]
+identifier = "deny-check-accounts-proxy-health"
+description = "Denies the check_accounts_proxy_health command without any pre-configured scope."
+commands.deny = ["check_accounts_proxy_health"]

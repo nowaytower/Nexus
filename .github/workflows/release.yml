@@ -1,0 +1,427 @@
+name: Build installers
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      android_variant:
+        description: Android build type
+        type: choice
+        options: [release, debug]
+        default: release
+        required: true
+      publish_release:
+        description: Publish GitHub Release
+        type: boolean
+        default: false
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 70
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            runner: windows-2025
+            targets: x86_64-pc-windows-msvc
+            build: --target x86_64-pc-windows-msvc --bundles nsis
+            artifact: windows-x64-nsis
+            path: src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check optional private extension overlay
+        id: pro_overlay
+        env:
+          PRO_REPO_DEPLOY_KEY: ${{ secrets.PRO_REPO_DEPLOY_KEY }}
+          PRO_REPO_TOKEN: ${{ secrets.PRO_REPO_TOKEN }}
+          PRO_REPO: ${{ secrets.PRO_REPO }}
+        shell: bash
+        run: |
+          if [ -n "$PRO_REPO" ] && [ -n "$PRO_REPO_DEPLOY_KEY" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "auth=ssh" >> "$GITHUB_OUTPUT"
+          elif [ -n "$PRO_REPO" ] && [ -n "$PRO_REPO_TOKEN" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "auth=token" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "auth=none" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Checkout private extension overlay (SSH)
+        if: steps.pro_overlay.outputs.auth == 'ssh'
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ secrets.PRO_REPO }}
+          ssh-key: ${{ secrets.PRO_REPO_DEPLOY_KEY }}
+          path: .pro-overlay
+          persist-credentials: false
+      - name: Checkout private extension overlay (Token)
+        if: steps.pro_overlay.outputs.auth == 'token'
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ secrets.PRO_REPO }}
+          token: ${{ secrets.PRO_REPO_TOKEN }}
+          path: .pro-overlay
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - name: Apply private extension overlay
+        if: steps.pro_overlay.outputs.enabled == 'true'
+        shell: bash
+        run: node .pro-overlay/scripts/apply-pro.mjs
+      - name: Setup Go for social-bridge
+        if: steps.pro_overlay.outputs.enabled == 'true'
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: .pro-overlay/social-bridge/go.mod
+          cache-dependency-path: .pro-overlay/social-bridge/go.sum
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.targets }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ./src-tauri -> target
+      - run: npm ci
+      - name: Fetch sing-box sidecar binaries
+        run: node scripts/fetch-sing-box.mjs --targets ${{ matrix.targets }}
+      - name: Build social-bridge sidecar binaries
+        if: steps.pro_overlay.outputs.enabled == 'true'
+        run: node .pro-overlay/scripts/build-social-bridge.mjs --targets ${{ matrix.targets }} --out-dir src-tauri/binaries
+      - env:
+          DIEHAO_SERVER_URL: ${{ secrets.DIEHAO_SERVER_URL }}
+          DIEHAO_PRO_PUBLIC_KEY_B64: ${{ secrets.DIEHAO_PRO_PUBLIC_KEY_B64 }}
+          MAAM_RELAY_URL: ${{ secrets.MAAM_RELAY_URL }}
+        run: npm run tauri -- build ${{ matrix.build }} --config ${{ steps.pro_overlay.outputs.enabled == 'true' && 'src-tauri/tauri.desktop.pro.conf.json' || 'src-tauri/tauri.desktop.conf.json' }} --ci
+      - name: Pack Windows portable zip
+        if: matrix.name == 'Windows'
+        shell: pwsh
+        run: |
+          $rel = "src-tauri/target/x86_64-pc-windows-msvc/release"
+          $stage = Join-Path $env:RUNNER_TEMP "portable/diehao-portable"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          $exes = Get-ChildItem $rel -Filter *.exe | Where-Object { $_.Name -notmatch 'setup|uninstall|build-script' }
+          if (-not $exes) { throw "Portable exe not found in $rel" }
+          foreach ($f in $exes) { Copy-Item $f.FullName (Join-Path $stage $f.Name) -Force }
+          Set-Content -Path (Join-Path $stage "portable.txt") -Value "" -NoNewline -Encoding ASCII
+          $readme = @"
+          叠号 Windows 绿色便携版（v0.9.6）
+          1. 解压整个文件夹后运行 multi-agent-account-manager.exe。
+          2. 数据默认保存在本目录 DiehaoData\ 下。
+          3. 想继续使用旧版 %APPDATA%\com.ldjx.accountmanager\ 数据：关闭旧版后把该目录内容复制到本目录 DiehaoData\；
+             或把旧目录完整路径写入 portable.txt（例如 C:\Users\你的用户名\AppData\Roaming\com.ldjx.accountmanager）。
+          4. 首次运行如提示 SmartScreen，请点「更多信息」→「仍要运行」。
+          5. 排障日志：同目录 portable-boot.log。
+          "@
+          Set-Content -Path (Join-Path $stage "README-portable.txt") -Value $readme -Encoding UTF8
+          Compress-Archive -Path (Join-Path $env:RUNNER_TEMP "portable/*") -DestinationPath (Join-Path $env:RUNNER_TEMP "account-manager-windows-x64-portable.zip") -Force
+      - uses: actions/upload-artifact@v7
+        if: matrix.name == 'Windows'
+        with:
+          name: windows-x64-portable
+          path: ${{ runner.temp }}/account-manager-windows-x64-portable.zip
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.path }}
+          if-no-files-found: error
+
+  android:
+    name: Android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    env:
+      NDK_VERSION: 28.2.13676358
+      BUILD_TOOLS: 36.0.0
+      SINGBOX_ANDROID_ABIS: arm64-v8a
+      CARGO_PROFILE_RELEASE_OPT_LEVEL: z
+      CARGO_PROFILE_RELEASE_LTO: thin
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "1"
+      CARGO_PROFILE_RELEASE_PANIC: abort
+      CARGO_PROFILE_RELEASE_STRIP: "true"
+      APK_VARIANT: ${{ github.ref_type == 'tag' && 'release' || inputs.android_variant }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check optional private extension overlay
+        id: pro_overlay
+        env:
+          PRO_REPO_DEPLOY_KEY: ${{ secrets.PRO_REPO_DEPLOY_KEY }}
+          PRO_REPO_TOKEN: ${{ secrets.PRO_REPO_TOKEN }}
+          PRO_REPO: ${{ secrets.PRO_REPO }}
+        shell: bash
+        run: |
+          if [ -n "$PRO_REPO" ] && [ -n "$PRO_REPO_DEPLOY_KEY" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "auth=ssh" >> "$GITHUB_OUTPUT"
+          elif [ -n "$PRO_REPO" ] && [ -n "$PRO_REPO_TOKEN" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "auth=token" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "auth=none" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Checkout private extension overlay (SSH)
+        if: steps.pro_overlay.outputs.auth == 'ssh'
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ secrets.PRO_REPO }}
+          ssh-key: ${{ secrets.PRO_REPO_DEPLOY_KEY }}
+          path: .pro-overlay
+          persist-credentials: false
+      - name: Checkout private extension overlay (Token)
+        if: steps.pro_overlay.outputs.auth == 'token'
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ secrets.PRO_REPO }}
+          token: ${{ secrets.PRO_REPO_TOKEN }}
+          path: .pro-overlay
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - name: Apply private extension overlay
+        if: steps.pro_overlay.outputs.enabled == 'true'
+        shell: bash
+        run: node .pro-overlay/scripts/apply-pro.mjs
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.25.x'
+          cache-dependency-path: src-tauri/mobile-sing-box/go.sum
+      - name: Install Android SDK and NDK
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;$BUILD_TOOLS" "ndk;$NDK_VERSION"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ./src-tauri -> target
+      - run: npm ci
+      - run: npm run tauri -- android init --ci --skip-targets-install
+      - name: Set localized Android launcher name
+        run: |
+          python3 - <<'PY'
+          import pathlib, re
+          res_dir = pathlib.Path("src-tauri/gen/android/app/src/main/res")
+          en_strings = res_dir / "values" / "strings.xml"
+          txt = en_strings.read_text(encoding="utf-8")
+          for key in ("app_name", "main_activity_title"):
+              txt = re.sub(
+                  rf'(<string name="{key}">)[^<]*(</string>)',
+                  r'\1Diehao\2',
+                  txt,
+              )
+          en_strings.write_text(txt, encoding="utf-8")
+          zh_dir = res_dir / "values-zh"
+          zh_dir.mkdir(parents=True, exist_ok=True)
+          zh_txt = txt
+          for key in ("app_name", "main_activity_title"):
+              zh_txt = re.sub(
+                  rf'(<string name="{key}">)[^<]*(</string>)',
+                  r'\1叠号\2',
+                  zh_txt,
+              )
+          (zh_dir / "strings.xml").write_text(zh_txt, encoding="utf-8")
+          PY
+      - name: Pin Android compileSdk/targetSdk to 36
+        run: |
+          python3 - <<'PY'
+          import pathlib, re
+          p = pathlib.Path("src-tauri/gen/android/app/build.gradle.kts")
+          txt = p.read_text(encoding="utf-8")
+          txt = re.sub(r"\bcompileSdk\s*=\s*\d+", "compileSdk = 36", txt)
+          txt = re.sub(r"\btargetSdk\s*=\s*\d+", "targetSdk = 36", txt)
+          if "isMinifyEnabled = true" not in txt:
+              txt = txt.replace(
+                  'getByName("release") {',
+                  'getByName("release") {\n            isMinifyEnabled = true\n            isShrinkResources = true',
+                  1,
+              )
+          if "useLegacyPackaging = true" not in txt:
+              txt = txt.replace(
+                  "    compileOptions {",
+                  "    packaging {\n        jniLibs {\n            useLegacyPackaging = true\n        }\n    }\n    compileOptions {",
+                  1,
+              )
+          p.write_text(txt, encoding="utf-8")
+          PY
+      - name: Build test APK
+        if: env.APK_VARIANT == 'debug'
+        env:
+          DIEHAO_SERVER_URL: ${{ secrets.DIEHAO_SERVER_URL }}
+          DIEHAO_PRO_PUBLIC_KEY_B64: ${{ secrets.DIEHAO_PRO_PUBLIC_KEY_B64 }}
+          MAAM_RELAY_URL: ${{ secrets.MAAM_RELAY_URL }}
+        run: |
+          ok=0
+          for attempt in 1 2 3; do
+            if npm run tauri -- android build --debug --apk --target aarch64 --ci; then
+              ok=1
+              break
+            fi
+            echo "Android debug APK build failed on attempt $attempt, retrying..." >&2
+            sleep 20
+          done
+          if [ "$ok" -ne 1 ]; then
+            exit 1
+          fi
+          debug_apk=$(find src-tauri/gen/android/app/build/outputs/apk -path '*/debug/*.apk' | head -n 1)
+          : "${debug_apk:?Missing debug APK}"
+          cp "$debug_apk" "$RUNNER_TEMP/account-manager-debug.apk"
+      - name: Build release APK
+        if: env.APK_VARIANT == 'release'
+        env:
+          DIEHAO_SERVER_URL: ${{ secrets.DIEHAO_SERVER_URL }}
+          DIEHAO_PRO_PUBLIC_KEY_B64: ${{ secrets.DIEHAO_PRO_PUBLIC_KEY_B64 }}
+          MAAM_RELAY_URL: ${{ secrets.MAAM_RELAY_URL }}
+        run: |
+          ok=0
+          for attempt in 1 2 3; do
+            if npm run tauri -- android build --apk --target aarch64 --ci; then
+              ok=1
+              break
+            fi
+            echo "Android release APK build failed on attempt $attempt, retrying..." >&2
+            sleep 20
+          done
+          if [ "$ok" -ne 1 ]; then
+            exit 1
+          fi
+      - name: Sign release APK
+        if: env.APK_VARIANT == 'release'
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          umask 077
+          keystore="$RUNNER_TEMP/android-release.keystore"
+          aligned="$RUNNER_TEMP/account-manager-aligned.apk"
+          trap 'rm -f "$keystore" "$aligned"' EXIT
+          if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then
+            printf %s "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keystore"
+          else
+            # Fork / community builds without signing secrets: generate an ephemeral key so release APK + publishing still work.
+            echo "No ANDROID_KEYSTORE_BASE64 secret; generating ephemeral signing key" >&2
+            ANDROID_KEY_ALIAS="diehao-community"
+            ANDROID_KEYSTORE_PASSWORD="$(openssl rand -hex 16)"
+            ANDROID_KEY_PASSWORD="$ANDROID_KEYSTORE_PASSWORD"
+            keytool -genkeypair -v -keystore "$keystore" -alias "$ANDROID_KEY_ALIAS" \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$ANDROID_KEYSTORE_PASSWORD" -keypass "$ANDROID_KEY_PASSWORD" \
+              -dname "CN=Diehao Community, OU=Community, O=Diehao, L=Local, ST=Local, C=CN"
+            echo "ANDROID_KEY_ALIAS=$ANDROID_KEY_ALIAS" >> "$GITHUB_ENV"
+            echo "ANDROID_KEYSTORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_PASSWORD=$ANDROID_KEY_PASSWORD" >> "$GITHUB_ENV"
+          fi
+          unsigned=$(find src-tauri/gen/android/app/build/outputs/apk -path '*/release/*-unsigned.apk' | head -n 1)
+          : "${unsigned:?Missing unsigned APK}"
+          "$ANDROID_HOME/build-tools/$BUILD_TOOLS/zipalign" -P 16 -f 4 "$unsigned" "$aligned"
+          "$ANDROID_HOME/build-tools/$BUILD_TOOLS/apksigner" sign \
+            --ks "$keystore" --ks-key-alias "$ANDROID_KEY_ALIAS" \
+            --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
+            --out "$RUNNER_TEMP/account-manager-release.apk" \
+            "$aligned"
+      - name: Verify APK signature
+        run: |
+          apk=$(find "$RUNNER_TEMP" -maxdepth 1 -name 'account-manager-*.apk' | head -n 1)
+          : "${apk:?Missing built APK}"
+          if [ "$APK_VARIANT" = "release" ]; then
+            verify_out=$("$ANDROID_HOME/build-tools/$BUILD_TOOLS/apksigner" verify --min-sdk-version 23 --verbose "$apk")
+            echo "$verify_out"
+            echo "$verify_out" | grep -q "Verified using v1 scheme (JAR signing): true"
+            echo "$verify_out" | grep -q "Verified using v2 scheme (APK Signature Scheme v2): true"
+            echo "$verify_out" | grep -q "Verified using v3 scheme (APK Signature Scheme v3): true"
+          else
+            "$ANDROID_HOME/build-tools/$BUILD_TOOLS/apksigner" verify --verbose "$apk"
+          fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android-universal-${{ env.APK_VARIANT }}
+          path: ${{ runner.temp }}/account-manager-*.apk
+          if-no-files-found: error
+
+
+  publish:
+    name: Publish Release
+    needs: [desktop, android]
+    if: always() && (github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.publish_release == true && inputs.android_variant == 'release')) && (needs.android.result == 'success' || needs.desktop.result == 'success')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/download-artifact@v7
+        continue-on-error: true
+        with:
+          name: windows-x64-nsis
+          path: ${{ runner.temp }}/artifacts/windows
+      - uses: actions/download-artifact@v7
+        continue-on-error: true
+        with:
+          name: windows-x64-portable
+          path: ${{ runner.temp }}/artifacts/portable
+      - uses: actions/download-artifact@v7
+        continue-on-error: true
+        with:
+          name: android-universal-release
+          path: ${{ runner.temp }}/artifacts/android
+      - name: Prepare release assets and latest.json
+        run: |
+          pub_dir="$RUNNER_TEMP/publish"
+          mkdir -p "$pub_dir"
+          node scripts/make-release-manifest.mjs "$pub_dir" "${{ runner.temp }}/artifacts" "${{ github.repository }}"
+          tag=$(cat "$pub_dir/release-tag.txt")
+          echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pub_dir="$RUNNER_TEMP/publish"
+          files=()
+          for f in "$pub_dir"/*; do
+            case "$f" in
+              *release-notes.txt|*release-tag.txt) ;;
+              *) files+=("$f") ;;
+            esac
+          done
+          if [ "${#files[@]}" -eq 0 ]; then echo "No release files" >&2; exit 1; fi
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" "${files[@]}" --clobber
+            gh release edit "$RELEASE_TAG" --title "叠号 $RELEASE_TAG" --notes-file "$pub_dir/release-notes.txt"
+          else
+            extra_args=()
+            if [ "${{ github.ref_type }}" != "tag" ]; then
+              extra_args+=(--target "$GITHUB_SHA")
+            fi
+            gh release create "$RELEASE_TAG" "${files[@]}" \
+              "${extra_args[@]}" \
+              --title "叠号 $RELEASE_TAG" \
+              --notes-file "$pub_dir/release-notes.txt"
+          fi

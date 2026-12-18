@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-retry-direct-message"
+description = "Enables the retry_direct_message command without any pre-configured scope."
+commands.allow = ["retry_direct_message"]
+
+[[permission]]
+identifier = "deny-retry-direct-message"
+description = "Denies the retry_direct_message command without any pre-configured scope."
+commands.deny = ["retry_direct_message"]

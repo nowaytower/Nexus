@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-logout-cue-account"
+description = "Enables the logout_cue_account command without any pre-configured scope."
+commands.allow = ["logout_cue_account"]
+
+[[permission]]
+identifier = "deny-logout-cue-account"
+description = "Denies the logout_cue_account command without any pre-configured scope."
+commands.deny = ["logout_cue_account"]

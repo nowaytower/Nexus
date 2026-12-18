@@ -1,0 +1,97 @@
+name: Portable smoke test
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to test (e.g. v0.9.6)"
+        required: true
+        default: "v0.9.6"
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: windows-latest
+    steps:
+      - name: Download portable zip
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "${{ inputs.tag }}" -R "${{ github.repository }}" -p account-manager-windows-x64-portable.zip -O portable.zip --clobber
+          Expand-Archive portable.zip -DestinationPath .\portable -Force
+          Get-ChildItem .\portable -Recurse | Select-Object FullName,Length | Out-String | Write-Output
+      - name: Launch portable app for 15 seconds
+        shell: pwsh
+        run: |
+          $dir = Get-ChildItem .\portable -Directory | Select-Object -First 1
+          $exe = Join-Path $dir.FullName "multi-agent-account-manager.exe"
+          if (-not (Test-Path $exe)) { throw "exe missing: $exe" }
+          $p = Start-Process -FilePath $exe -WorkingDirectory $dir.FullName -PassThru
+          Start-Sleep -Seconds 15
+          $alive = -not $p.HasExited
+          "ALIVE=$alive EXIT=$($p.ExitCode)" | Set-Content smoke-result.txt
+          if (Test-Path (Join-Path $dir.FullName "portable-boot.log")) {
+            Get-Content (Join-Path $dir.FullName "portable-boot.log") | Add-Content smoke-result.txt
+          }
+          if (Test-Path (Join-Path $dir.FullName "DiehaoData")) {
+            "DATA_DIR_CREATED" | Add-Content smoke-result.txt
+          }
+          Get-Content smoke-result.txt
+          if ($alive) {
+            $p.CloseMainWindow() | Out-Null
+            Start-Sleep -Seconds 2
+            if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
+          } else {
+            exit 1
+          }
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: smoke-result
+          path: smoke-result.txt
+          if-no-files-found: warn
+
+  installer:
+    runs-on: windows-latest
+    steps:
+      - name: Download installer and silent install
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "${{ inputs.tag }}" -R "${{ github.repository }}" -p account-manager-windows-x64-setup.exe -O setup.exe --clobber
+          $p = Start-Process -FilePath ".\setup.exe" -ArgumentList "/S" -PassThru -Wait
+          "INSTALL_EXIT=$($p.ExitCode)" | Out-String | Write-Output
+          $loc = @()
+          foreach ($root in @("HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall","HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall","HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall")) {
+            if (Test-Path $root) {
+              Get-ChildItem $root | ForEach-Object { Get-ItemProperty $_.PSPath } | Where-Object { $_.DisplayName -like "*叠号*" -or $_.DisplayName -like "*account*manager*" } | ForEach-Object {
+                "REG: $($_.DisplayName) | $($_.InstallLocation) | $($_.DisplayIcon)" | Write-Output
+                if ($_.InstallLocation) { $loc += $_.InstallLocation }
+              }
+            }
+          }
+          $exe = Get-ChildItem -Path $env:LOCALAPPDATA,$env:ProgramFiles,"${env:ProgramFiles(x86)}" -Filter "multi-agent-account-manager.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $exe) { throw "Installed exe not found" }
+          "INSTALLED_EXE=$($exe.FullName)" | Out-String | Write-Output
+          $exe.FullName | Set-Content installed-exe.txt
+      - name: Launch installed app for 15 seconds
+        shell: pwsh
+        run: |
+          $exe = Get-Content installed-exe.txt
+          $p = Start-Process -FilePath $exe -PassThru
+          Start-Sleep -Seconds 15
+          $alive = -not $p.HasExited
+          "INSTALLER_ALIVE=$alive EXIT=$($p.ExitCode)" | Set-Content smoke-installer.txt
+          if (Test-Path (Join-Path $env:APPDATA "com.ldjx.accountmanager")) { "APPDATA_DIR_CREATED" | Add-Content smoke-installer.txt }
+          Get-Content smoke-installer.txt
+          if ($alive) { $p.CloseMainWindow() | Out-Null; Start-Sleep 2; if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force } } else { exit 1 }
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: smoke-installer
+          path: smoke-installer.txt
+          if-no-files-found: warn
