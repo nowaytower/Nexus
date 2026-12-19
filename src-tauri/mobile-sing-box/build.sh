@@ -18,7 +18,7 @@ esac
 cd "$(dirname "$0")"
 export CGO_ENABLED=1
 tags="with_quic,with_utls"
-flags=(-mod=readonly -trimpath -buildvcs=false -ldflags="-s -w" -tags="$tags")
+flags=(-mod=mod -trimpath -buildvcs=false -ldflags="-s -w" -tags="$tags")
 
 case "$1" in
   android)
