@@ -355,7 +355,6 @@ export type AppearanceDensity = "comfortable" | "compact";
 export interface AppearanceConfig {
   accent: string;
   density: AppearanceDensity;
-  glassBlurPx: number;
   reduceMotion: boolean;
   performanceMode: boolean;
 }
@@ -993,4 +992,15 @@ export interface DiagnosticSubmitResult {
   logLines: number;
   byteSize: number;
   message: string;
+}
+
+/** Mirror of the camelCase Tauri response from cache maintenance. */
+export interface WebviewCacheStatus {
+  cacheBytes: number;
+  cacheDirCount: number;
+  profileCount: number;
+  lastCleanedAtMs: number | null;
+  autoCleanDays: number;
+  autoCleanThresholdBytes: number;
+  pendingRetryDirs: number;
 }

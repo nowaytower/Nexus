@@ -3211,11 +3211,20 @@ async fn clear_webview_cache(
   app: tauri::AppHandle,
 ) -> Result<webview_cache_maintenance::WebviewCacheClearResult, String> {
   let data_dir = resolve_app_data_dir(&app);
-  tauri::async_runtime::spawn_blocking(move || {
+  let result = tauri::async_runtime::spawn_blocking(move || {
     webview_cache_maintenance::clear_reclaimable_caches(&data_dir)
   })
   .await
-  .map_err(|err| format!("清理 WebView2 缓存失败：{err}"))
+  .map_err(|err| format!("清理 WebView2 缓存失败：{err}"))?;
+  observability::log_event(
+    "INFO",
+    "cache",
+    &format!(
+      "manual webview cache clear: removed={} failed={} freed_bytes={}",
+      result.removed, result.failed, result.freed_bytes
+    ),
+  );
+  Ok(result)
 }
 
 fn copy_data_dir_tolerant(src: &std::path::Path, dst: &std::path::Path, files: &mut u64, bytes: &mut u64) {
@@ -3488,9 +3497,17 @@ pub fn run() {
     .setup(|app| {
       let app_data_dir = resolve_app_data_dir(app.handle());
       let _ = std::fs::create_dir_all(&app_data_dir);
-      #[cfg(desktop)]
-      webview_cache_maintenance::start_background_maintenance(app_data_dir.clone());
+      let maintenance_root = app_data_dir.clone();
       let session_mgr = Arc::new(SessionManager::new(app_data_dir));
+      #[cfg(desktop)]
+      {
+        let weak_manager = Arc::downgrade(&session_mgr);
+        webview_cache_maintenance::start_background_maintenance(maintenance_root, move |uuid| {
+          weak_manager
+            .upgrade()
+            .is_some_and(|manager| manager.is_webview_profile_active(uuid))
+        });
+      }
       app.manage(Arc::clone(&session_mgr));
 
       #[cfg(desktop)]

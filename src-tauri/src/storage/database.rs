@@ -5,7 +5,7 @@ use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-const SCHEMA: i64 = 1;
+const SCHEMA: i64 = 2;
 const TABLES: &[&str] = &[
   "state", "accounts", "groups", "group_members", "conversations", "topics", "proxy_pools",
   "proxy_nodes", "external_agents", "custom_providers", "prompt_templates", "notes",
@@ -78,7 +78,57 @@ fn create_schema(connection: &Connection) -> DbResult<()> {
        FOREIGN KEY(owner, id) REFERENCES messages(owner, id) ON DELETE CASCADE
      ) WITHOUT ROWID;"
   )?;
+  create_message_media_index(connection)?;
   connection.pragma_update(None, "user_version", SCHEMA)?;
+  Ok(())
+}
+
+// Derived lookup index: source payloads stay authoritative, so this table
+// can always be rebuilt from `messages` for older databases or verification.
+fn create_message_media_index(connection: &Connection) -> DbResult<()> {
+  connection.execute_batch(
+    "CREATE TABLE message_media (
+       owner TEXT NOT NULL,
+       message_id TEXT NOT NULL,
+       slot INTEGER NOT NULL,
+       local_path TEXT NOT NULL,
+       sync_blob_sha256 TEXT NOT NULL,
+       PRIMARY KEY(owner, message_id, slot),
+       FOREIGN KEY(owner, message_id) REFERENCES messages(owner, id) ON DELETE CASCADE
+     ) WITHOUT ROWID;
+     CREATE INDEX message_media_path ON message_media(local_path);"
+  )?;
+  Ok(())
+}
+
+fn rebuild_message_media_index(connection: &Connection) -> DbResult<()> {
+  let rows = {
+    let mut statement = connection.prepare("SELECT owner,id,payload FROM messages")?;
+    statement
+      .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?)))?
+      .collect::<rusqlite::Result<Vec<_>>>()?
+  };
+  let mut insert = connection.prepare(
+    "INSERT INTO message_media(owner,message_id,slot,local_path,sync_blob_sha256)
+     VALUES(?1,?2,?3,?4,?5)"
+  )?;
+  for (owner, message_id, payload) in rows {
+    // Older cold messages may predate schema validation. The old lookup
+    // skipped unreadable payloads, so migration must not make them block
+    // application startup either.
+    let Ok(message) = serde_json::from_str::<GroupChatMessage>(&payload) else {
+      continue;
+    };
+    for (slot, media) in message.media.iter().enumerate() {
+      let Some(path) = media.local_path.as_deref().map(str::trim).filter(|path| !path.is_empty()) else {
+        continue;
+      };
+      let Some(hash) = media.sync_blob_sha256.as_deref() else {
+        continue;
+      };
+      insert.execute(params![owner, message_id, slot as i64, path, hash])?;
+    }
+  }
   Ok(())
 }
 
@@ -109,6 +159,26 @@ struct Writer<'a> {
 }
 
 impl Writer<'_> {
+  fn replace_message_media(&mut self, owner: &str, id: &str, message: &GroupChatMessage) -> DbResult<()> {
+    self.connection.prepare_cached(
+      "DELETE FROM message_media WHERE owner=?1 AND message_id=?2"
+    )?.execute(params![owner, id])?;
+    let mut insert = self.connection.prepare_cached(
+      "INSERT INTO message_media(owner,message_id,slot,local_path,sync_blob_sha256)
+       VALUES(?1,?2,?3,?4,?5)"
+    )?;
+    for (slot, media) in message.media.iter().enumerate() {
+      let Some(path) = media.local_path.as_deref().map(str::trim).filter(|path| !path.is_empty()) else {
+        continue;
+      };
+      let Some(hash) = media.sync_blob_sha256.as_deref() else {
+        continue;
+      };
+      insert.execute(params![owner, id, slot as i64, path, hash])?;
+    }
+    Ok(())
+  }
+
   fn put(
     &mut self, table: &'static str, owner: &str, id: &str, position: usize, record: &impl Serialize,
   ) -> DbResult<()> {
@@ -186,6 +256,7 @@ impl Writer<'_> {
       } else {
         self.put("messages", &owner, &message.id, position, message)?;
       }
+      self.replace_message_media(&owner, &message.id, message)?;
     }
     Ok(())
   }
@@ -502,6 +573,12 @@ impl Database {
         }
         (copy, index)
       }
+      1 => {
+        create_message_media_index(&transaction)?;
+        rebuild_message_media_index(&transaction)?;
+        transaction.pragma_update(None, "user_version", SCHEMA)?;
+        Reader::load(&transaction, false)?
+      }
       SCHEMA => Reader::load(&transaction, false)?,
       _ => return Err("数据库版本不兼容，请使用更新版本的灵枢".into()),
     };
@@ -604,29 +681,15 @@ impl AccountStorage {
 
   pub fn find_sync_blob_sha256(&self, safe_name: &str) -> Option<String> {
     let database = self.database.as_ref()?.lock().ok()?;
-    let mut statement = database
-      .connection
-      .prepare_cached("SELECT payload FROM messages WHERE instr(payload, ?1) > 0")
-      .ok()?;
-    let mut rows = statement.query([safe_name]).ok()?;
-    while let Ok(Some(row)) = rows.next() {
-      let Ok(payload) = row.get::<_, String>(0) else {
-        continue;
-      };
-      let Ok(message) = serde_json::from_str::<GroupChatMessage>(&payload) else {
-        continue;
-      };
-      if let Some(sha) = message.media.into_iter().find_map(|m| {
-        if m.local_path.as_deref().map(str::trim) == Some(safe_name) {
-          m.sync_blob_sha256
-        } else {
-          None
-        }
-      }) {
-        return Some(sha);
-      }
-    }
-    None
+    database.connection
+      .prepare_cached(
+        "SELECT sync_blob_sha256 FROM message_media
+         WHERE local_path=?1
+         ORDER BY owner,message_id,slot LIMIT 1"
+      )
+      .ok()?
+      .query_row([safe_name.trim()], |row| row.get::<_, String>(0))
+      .ok()
   }
 
   pub fn history(directory: &Path, owner: &str, before: usize) -> Result<Vec<GroupChatMessage>, String> {
@@ -893,6 +956,66 @@ mod tests {
       Some("deadbeef1234")
     );
     assert!(storage.find_sync_blob_sha256("missing.png").is_none());
+  }
+
+  #[test]
+  fn message_media_index_migrates_from_v1_and_tracks_changes() {
+    let dir = TempDir::new("media-index-migration");
+    let legacy = dir.0.join("accounts.json");
+    let (mut storage, mut store, _) = AccountStorage::open(&legacy);
+    let mut msgs: Vec<GroupChatMessage> = (0..130)
+      .map(|i| make_msg(&format!("m{i}"), "user", &format!("msg-{i}"), GroupReplyStatus::Done))
+      .collect();
+    let cold_media = GroupMediaAttachment {
+      kind: "image".to_string(),
+      url: "https://example.invalid/a.png".to_string(),
+      mime_type: Some("image/png".to_string()),
+      name: Some("a.png".to_string()),
+      local_path: Some(" cold_shot_1.png ".to_string()),
+      text_preview: None,
+      size_bytes: Some(1024),
+      sync_blob_sha256: Some("deadbeef1234".to_string()),
+    };
+    msgs[0].media.push(cold_media.clone());
+    msgs[129].media.push(GroupMediaAttachment {
+      local_path: Some("live_before.png".to_string()),
+      sync_blob_sha256: Some("aaaa1111".to_string()),
+      ..cold_media
+    });
+    store.group_chats.push(make_group("g1", msgs));
+    storage.save(&mut store, MessageWrites::All).unwrap();
+    drop(storage);
+
+    // Model a real v1 database: source messages exist, but the derived index
+    // does not. Opening must migrate and backfill even cold history.
+    let old = Connection::open(dir.0.join("accounts.db")).unwrap();
+    old.execute_batch("DROP TABLE message_media; PRAGMA user_version=1;").unwrap();
+    drop(old);
+
+    let (mut storage, mut store, notice) = AccountStorage::open(&legacy);
+    assert!(notice.is_none());
+    assert_eq!(storage.find_sync_blob_sha256("cold_shot_1.png").as_deref(), Some("deadbeef1234"));
+    assert_eq!(storage.find_sync_blob_sha256("live_before.png").as_deref(), Some("aaaa1111"));
+    let live = store.group_chats[0].messages.iter_mut().find(|m| m.id == "m129").unwrap();
+    live.media[0].local_path = Some("live_after.png".to_string());
+    live.media[0].sync_blob_sha256 = Some("bbbb2222".to_string());
+    storage.save(&mut store, MessageWrites::Only("m129")).unwrap();
+    assert!(storage.find_sync_blob_sha256("live_before.png").is_none());
+    assert_eq!(storage.find_sync_blob_sha256("live_after.png").as_deref(), Some("bbbb2222"));
+    let live = store.group_chats[0].messages.iter_mut().find(|m| m.id == "m129").unwrap();
+    live.media.clear();
+    storage.save(&mut store, MessageWrites::Only("m129")).unwrap();
+    assert!(storage.find_sync_blob_sha256("live_after.png").is_none());
+    assert_eq!(storage.find_sync_blob_sha256("cold_shot_1.png").as_deref(), Some("deadbeef1234"));
+    drop(storage);
+
+    let connection = Connection::open(dir.0.join("accounts.db")).unwrap();
+    connection.execute_batch("PRAGMA foreign_keys=ON;").unwrap();
+    connection.execute("DELETE FROM messages WHERE owner='group:g1' AND id='m0'", []).unwrap();
+    let remaining: i64 = connection.query_row(
+      "SELECT COUNT(*) FROM message_media WHERE local_path='cold_shot_1.png'", [], |row| row.get(0)
+    ).unwrap();
+    assert_eq!(remaining, 0);
   }
 
   #[test]

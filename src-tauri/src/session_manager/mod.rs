@@ -1136,6 +1136,18 @@ pub struct SessionManager {
 }
 
 impl SessionManager {
+  /// Used by low-priority cache maintenance to leave WebView profiles that
+  /// are still alive in the warm pool alone. This only checks keys; it never
+  /// touches WebView objects or waits on the UI thread.
+  #[cfg(desktop)]
+  pub(crate) fn is_webview_profile_active(&self, uuid: &str) -> bool {
+    let locked = match self.inner.lock() {
+      Ok(locked) => locked,
+      Err(poisoned) => poisoned.into_inner(),
+    };
+    locked.warm_pool.keys().any(|key| key.uuid == uuid)
+  }
+
   pub fn new(app_data_dir: PathBuf) -> Self {
     crate::observability::init(app_data_dir.clone());
     let mut loaded = load_or_migrate_store(&app_data_dir.join("accounts.json"));
