@@ -3594,6 +3594,11 @@ pub fn run() {
           .decorations(false)
           .shadow(true);
         let main_window = main_window_builder.build()?;
+        #[cfg(windows)]
+        {
+          platform::configure_windows_main_window_anti_flicker(&main_window);
+          platform::apply_windows_main_window_rounded_corners(&main_window, 20.0);
+        }
         let initial_zoom = session_mgr.ui_zoom_factor();
         #[cfg(target_os = "macos")]
         platform::position_macos_traffic_lights(
@@ -3616,7 +3621,10 @@ pub fn run() {
           tauri::LogicalSize::new(1240.0, 800.0),
         )?;
         #[cfg(windows)]
-        platform::lock_windows_manager_webview_zoom(&_manager_wv, initial_zoom);
+        {
+          platform::configure_windows_webview_anti_flicker(&_manager_wv);
+          platform::lock_windows_manager_webview_zoom(&_manager_wv, initial_zoom);
+        }
         #[cfg(not(windows))]
         let _ = _manager_wv.set_zoom(initial_zoom);
 
@@ -3630,6 +3638,19 @@ pub fn run() {
             if let Some(win) = app_for_resize.get_window("main") {
               let z = mgr_for_resize.ui_zoom_factor();
               platform::position_macos_traffic_lights(&win, 28.0 * z, 39.0 * z);
+            }
+            #[cfg(windows)]
+            if let Some(win) = app_for_resize.get_window("main") {
+              platform::apply_windows_main_window_rounded_corners(&win, 20.0);
+              let maximized = win.is_maximized().unwrap_or(false);
+              if let Some(mgr_wv) = app_for_resize.get_webview("manager") {
+                let js = if maximized {
+                  "document.documentElement.dataset.maximized='true';"
+                } else {
+                  "delete document.documentElement.dataset.maximized;"
+                };
+                let _ = mgr_wv.eval(js);
+              }
             }
             let seq = resize_seq.fetch_add(1, Ordering::SeqCst).wrapping_add(1);
             let seq_ref = Arc::clone(&resize_seq);

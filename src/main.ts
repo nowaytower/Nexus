@@ -4314,7 +4314,7 @@ async function openSpecialThanksModal(force = false): Promise<void> {
 }
 
 function renderAppLogoSvg(className: string): string {
-  return `<svg class="${className}" viewBox="0 0 512 512" aria-label="${tHtml("灵枢")}" role="img"><rect x="20" y="20" width="472" height="472" rx="112" fill="#1556E8"/><rect x="127" y="130" width="302" height="210" rx="36" fill="#65DED0"/><rect x="83" y="172" width="302" height="210" rx="36" fill="#F7FAFF"/><circle cx="234" cy="247" r="33" fill="#1556E8"/><path d="M 167 333 C 167 308 190 290 220 290 H 248 C 278 290 301 308 301 333 Q 301 342 292 342 H 176 Q 167 342 167 333 Z" fill="#1556E8"/></svg>`;
+  return `<svg class="${className}" viewBox="0 0 512 512" aria-label="${tHtml("灵枢")}" role="img"><defs><linearGradient id="lingshu-bg-grad" x1="36" y1="24" x2="476" y2="488" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#3B82F6"/><stop offset="52%" stop-color="#4F46E5"/><stop offset="100%" stop-color="#7C3AED"/></linearGradient><linearGradient id="lingshu-ring-grad" x1="120" y1="120" x2="392" y2="392" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.98"/><stop offset="100%" stop-color="#C7D2FE" stop-opacity="0.82"/></linearGradient></defs><rect x="16" y="16" width="480" height="480" rx="124" fill="url(#lingshu-bg-grad)"/><rect x="24" y="24" width="464" height="464" rx="116" fill="none" stroke="#FFFFFF" stroke-opacity="0.22" stroke-width="6"/><g fill="none" stroke="url(#lingshu-ring-grad)" stroke-width="24" stroke-linecap="round"><ellipse cx="256" cy="256" rx="142" ry="62" transform="rotate(-32 256 256)"/><ellipse cx="256" cy="256" rx="142" ry="62" transform="rotate(32 256 256)"/><ellipse cx="256" cy="256" rx="142" ry="62" transform="rotate(90 256 256)" stroke-opacity="0.72"/></g><circle cx="256" cy="256" r="36" fill="#FFFFFF"/><circle cx="364" cy="186" r="15" fill="#A5F3FC"/><circle cx="148" cy="326" r="15" fill="#DDD6FE"/></svg>`;
 }
 
 function normalizeCloudProviderUi(provider?: CloudSyncProvider | null): "self_hosted" | "webdav" {
@@ -7738,7 +7738,13 @@ async function setModal(
   } else if (next.kind === "group-knowledge") {
     document.querySelector<HTMLTextAreaElement>("#modal-group-context-input")?.focus();
   } else if (next.kind === "settings") {
-    document.querySelector<HTMLInputElement>("#modal-shortcut-input")?.focus();
+    modalInnerScrollTops[".settings-tab-body"] = 0;
+    const resetSettingsScroll = () => {
+      const bodyEl = document.querySelector<HTMLElement>(".settings-tab-body");
+      if (bodyEl) bodyEl.scrollTop = 0;
+    };
+    resetSettingsScroll();
+    requestAnimationFrame(resetSettingsScroll);
   } else if (next.kind === "remove" || next.kind === "delete-group") {
     document.querySelector<HTMLButtonElement>("#modal-confirm-btn")?.focus();
   }
@@ -8745,6 +8751,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
     ];
     const idleReclaimPresets = [
       { label: t("不回收"), val: 0 },
+      { label: t("10 分钟"), val: 10 },
       { label: t("15 分钟"), val: 15 },
       { label: t("30 分钟"), val: 30 },
       { label: t("60 分钟"), val: 60 },
@@ -8756,6 +8763,14 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
     const mhWebCount = mhAccounts.length - mhLightweightCount;
     const isMobile = isMobilePlatform(state.platform);
     const supportsProxy = supportsAccountProxy(state.platform);
+    const settingsTabIcons: Record<SettingsTab, string> = {
+      general: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>`,
+      appearance: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".75" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".75" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".75" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".75" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.5-.75 1.5-1.5 0-.39-.15-.74-.39-1.01-.23-.26-.38-.61-.38-.99 0-.83.67-1.5 1.5-1.5H16c3.31 0 6-2.69 6-6 0-4.96-4.49-9-10-9z"/></svg>`,
+      automation: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></svg>`,
+      notifications: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>`,
+      integrations: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v5M7 7h10l1 5a6 6 0 0 1-12 0l1-5z"/><path d="M12 18v4"/></svg>`,
+      network: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8"/><path d="M12 3a14.5 14.5 0 0 0 0 18 14.5 14.5 0 0 0 0-18z"/></svg>`,
+    };
     const settingsTabs: Array<{ id: SettingsTab; label: string }> = [
       { id: "general", label: t("常规") },
       { id: "appearance", label: t("外观") },
@@ -8803,15 +8818,15 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
         }
         ${
           modal.dataDirMode && modal.dataDirMode !== "default"
-            ? `<label class="setting-row" style="padding:7px 0 0;" for="modal-data-dir-migrate">
-                <span style="font-size:12px;">${tHtml("切换时自动复制现有配置与账号数据到新目录（推荐）")}</span>
+            ? `<label class="setting-row data-dir-migrate-row" for="modal-data-dir-migrate">
+                <span class="setting-label">${tHtml("切换时自动复制现有配置与账号数据到新目录（推荐）")}</span>
                 <input id="modal-data-dir-migrate" class="setting-checkbox" type="checkbox" ${modal.dataDirMigrate !== false ? "checked" : ""} />
               </label>`
             : ""
         }
-        <div style="display:flex;align-items:center;gap:8px;margin-top:9px;flex-wrap:wrap;">
+        <div class="data-dir-save-row">
           <button id="modal-data-dir-save" class="btn primary mini-test-btn" type="button" ${modal.dataDirSaving || modal.dataDirPicking ? "disabled" : ""}>${modal.dataDirSaving ? tHtml("保存中…") : tHtml("保存目录设置")}</button>
-          <span style="font-size:11px;color:var(--wx-text-sub,var(--text-sub));">${tHtml("便携目录：")} ${escapeHtml(modal.dataDirInfo?.portableDir ?? "")}</span>
+          <span class="data-dir-portable-hint">${tHtml("便携目录：")} ${escapeHtml(modal.dataDirInfo?.portableDir ?? "")}</span>
         </div>
         ${modal.dataDirMessage ? `<div class="modal-hint" style="margin-top:7px;">${escapeHtml(modal.dataDirMessage)}</div>` : ""}
         ${modal.dataDirInfo?.envOverride ? `<div class="modal-hint" style="color:#d97706;">${tHtml("当前由环境变量 DIEHAO_PORTABLE_DIR 覆盖，界面修改不会生效。")}</div>` : ""}
@@ -9387,6 +9402,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
                   .map(
                     (tb) => `
                       <button class="settings-nav-item${activeTab === tb.id ? " active" : ""}" type="button" role="tab" aria-selected="${activeTab === tb.id ? "true" : "false"}" data-settings-tab="${tb.id}" ${saving ? "disabled" : ""}>
+                        <span class="settings-nav-icon" aria-hidden="true">${settingsTabIcons[tb.id]}</span>
                         <span class="settings-nav-dot" aria-hidden="true"></span>
                         <span>${escapeHtml(tb.label)}</span>
                       </button>
@@ -19972,8 +19988,20 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       globalShortcut: state.settings.globalShortcut,
       autoApprove: Boolean(state.settings.autoApprove),
       isolateSameProxyKeepAlive: Boolean(state.settings.isolateSameProxyKeepAlive),
-      maxWarmDesktopViews: Math.max(2, Math.min(24, state.settings.maxWarmDesktopViews ?? 10)),
-      idleReclaimMins: Math.max(0, Math.min(180, state.settings.idleReclaimMins ?? 30)),
+      maxWarmDesktopViews: Math.max(
+        2,
+        Math.min(
+          24,
+          state.settings.maxWarmDesktopViews ?? (state.platform === "windows" ? 4 : 10)
+        )
+      ),
+      idleReclaimMins: Math.max(
+        0,
+        Math.min(
+          180,
+          state.settings.idleReclaimMins ?? (state.platform === "windows" ? 10 : 30)
+        )
+      ),
       silentSyncIntervalMins: state.settings.silentSyncIntervalMins ?? 15,
       enableProtocolTransport: state.settings.enableProtocolTransport ?? true,
       uiZoomPercent: clampUiZoomPercent(state.settings.uiZoomPercent),

@@ -1856,16 +1856,193 @@ pub fn position_macos_traffic_lights(window: &tauri::Window, x: f64, center_y: f
 }
 
 #[cfg(windows)]
-pub fn raise_windows_webview_to_front(webview: &tauri::Webview) {
+pub fn configure_windows_main_window_anti_flicker(window: &tauri::Window) {
+  if let Ok(hwnd_raw) = window.hwnd() {
+    unsafe {
+      use windows::Win32::Foundation::HWND;
+      use windows::Win32::UI::WindowsAndMessaging::{
+        GetWindowLongW, SetWindowLongW, SetWindowPos, GWL_STYLE, SWP_FRAMECHANGED,
+        SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, WS_CLIPCHILDREN, WS_CLIPSIBLINGS,
+      };
+
+      let hwnd = HWND(hwnd_raw.0);
+      if !hwnd.is_invalid() {
+        let style = GetWindowLongW(hwnd, GWL_STYLE);
+        let desired = style | (WS_CLIPCHILDREN.0 as i32) | (WS_CLIPSIBLINGS.0 as i32);
+        if desired != style {
+          let _ = SetWindowLongW(hwnd, GWL_STYLE, desired);
+          let _ = SetWindowPos(
+            hwnd,
+            None,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+          );
+        }
+      }
+    }
+  }
+}
+
+#[cfg(windows)]
+pub fn apply_windows_main_window_rounded_corners(window: &tauri::Window, radius_logical: f64) {
+  let Ok(hwnd_raw) = window.hwnd() else {
+    return;
+  };
+  let is_maximized = window.is_maximized().unwrap_or(false);
+  let Ok(size) = window.outer_size() else {
+    return;
+  };
+  let scale = window.scale_factor().unwrap_or(1.0);
+
+  unsafe {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Graphics::Dwm::{
+      DwmSetWindowAttribute, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DWMWCP_ROUND,
+    };
+    use windows::Win32::Graphics::Gdi::{CreateRoundRectRgn, DeleteObject, SetWindowRgn, HGDIOBJ};
+
+    let hwnd = HWND(hwnd_raw.0);
+    if hwnd.is_invalid() {
+      return;
+    }
+
+    let pref = if is_maximized {
+      DWMWCP_DONOTROUND
+    } else {
+      DWMWCP_ROUND
+    };
+    let _ = DwmSetWindowAttribute(
+      hwnd,
+      DWMWA_WINDOW_CORNER_PREFERENCE,
+      (&pref as *const _).cast(),
+      std::mem::size_of_val(&pref) as u32,
+    );
+
+    if is_maximized || radius_logical <= 0.0 || size.width == 0 || size.height == 0 {
+      let _ = SetWindowRgn(hwnd, None, true);
+      return;
+    }
+
+    let radius_phys = (radius_logical * scale).round().max(0.0) as i32;
+    let diameter = radius_phys.saturating_mul(2);
+    let rgn = CreateRoundRectRgn(
+      0,
+      0,
+      size.width as i32 + 1,
+      size.height as i32 + 1,
+      diameter,
+      diameter,
+    );
+    if !rgn.is_invalid() {
+      if SetWindowRgn(hwnd, Some(rgn), true) == 0 {
+        let _ = DeleteObject(HGDIOBJ(rgn.0));
+      }
+    }
+  }
+}
+
+#[cfg(windows)]
+pub fn apply_windows_webview_rounded_corners(
+  webview: &tauri::Webview,
+  width_phys: u32,
+  height_phys: u32,
+  radius_phys: i32,
+  bottom_only: bool,
+) {
+  let _ = webview.with_webview(move |platform_wv| unsafe {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Graphics::Gdi::{CreateRoundRectRgn, DeleteObject, SetWindowRgn, HGDIOBJ};
+
+    let mut hwnd = HWND::default();
+    if platform_wv.controller().ParentWindow(&mut hwnd).is_err() || hwnd.is_invalid() {
+      return;
+    }
+
+    if radius_phys <= 0 || width_phys == 0 || height_phys == 0 {
+      let _ = SetWindowRgn(hwnd, None, true);
+      return;
+    }
+
+    let r = radius_phys.min((width_phys as i32) / 2).min((height_phys as i32) / 2);
+    if r <= 0 {
+      let _ = SetWindowRgn(hwnd, None, true);
+      return;
+    }
+    let diameter = r.saturating_mul(2);
+    let y1 = if bottom_only { -r } else { 0 };
+    let rgn = CreateRoundRectRgn(
+      0,
+      y1,
+      width_phys as i32 + 1,
+      height_phys as i32 + 1,
+      diameter,
+      diameter,
+    );
+    if !rgn.is_invalid() {
+      if SetWindowRgn(hwnd, Some(rgn), true) == 0 {
+        let _ = DeleteObject(HGDIOBJ(rgn.0));
+      }
+    }
+  });
+}
+
+#[cfg(windows)]
+pub fn configure_windows_webview_anti_flicker(webview: &tauri::Webview) {
   let _ = webview.with_webview(|platform_wv| unsafe {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::WindowsAndMessaging::{
-      SetWindowPos, HWND_TOP, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER,
-      SWP_NOSIZE,
+      GetWindowLongW, SetWindowLongW, SetWindowPos, GWL_STYLE, SWP_FRAMECHANGED, SWP_NOACTIVATE,
+      SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, WS_CLIPSIBLINGS,
     };
 
     let mut hwnd = HWND::default();
     if platform_wv.controller().ParentWindow(&mut hwnd).is_ok() && !hwnd.is_invalid() {
+      let style = GetWindowLongW(hwnd, GWL_STYLE);
+      let desired = style | (WS_CLIPSIBLINGS.0 as i32);
+      if desired != style {
+        let _ = SetWindowLongW(hwnd, GWL_STYLE, desired);
+        let _ = SetWindowPos(
+          hwnd,
+          None,
+          0,
+          0,
+          0,
+          0,
+          SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+        );
+      }
+    }
+  });
+}
+
+#[cfg(windows)]
+pub fn raise_windows_webview_to_front(webview: &tauri::Webview) {
+  let _ = webview.with_webview(|platform_wv| unsafe {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{
+      GetParent, GetWindow, GetWindowLongW, SetWindowLongW, SetWindowPos, GWL_STYLE, GW_CHILD,
+      HWND_TOP, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, WS_CLIPSIBLINGS,
+    };
+
+    let mut hwnd = HWND::default();
+    if platform_wv.controller().ParentWindow(&mut hwnd).is_ok() && !hwnd.is_invalid() {
+      let style = GetWindowLongW(hwnd, GWL_STYLE);
+      let desired = style | (WS_CLIPSIBLINGS.0 as i32);
+      if desired != style {
+        let _ = SetWindowLongW(hwnd, GWL_STYLE, desired);
+      }
+      if let Ok(parent) = GetParent(hwnd) {
+        if !parent.is_invalid() {
+          if let Ok(top_child) = GetWindow(parent, GW_CHILD) {
+            if top_child == hwnd {
+              return;
+            }
+          }
+        }
+      }
       let _ = SetWindowPos(
         hwnd,
         Some(HWND_TOP),
@@ -1873,7 +2050,7 @@ pub fn raise_windows_webview_to_front(webview: &tauri::Webview) {
         0,
         0,
         0,
-        SWP_ASYNCWINDOWPOS | SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOOWNERZORDER | SWP_NOSIZE,
+        SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOOWNERZORDER | SWP_NOSIZE,
       );
     }
   });
@@ -5093,12 +5270,39 @@ pub fn lock_windows_manager_webview_zoom(webview: &tauri::Webview, initial_zoom:
 }
 
 #[cfg(windows)]
+pub fn set_windows_webview_memory_usage_low(webview: &tauri::Webview, low: bool) {
+  let _ = webview.with_webview(move |pwv| unsafe {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+      ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW,
+      COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
+    };
+    use windows::core::Interface;
+
+    if let Ok(core) = pwv.controller().CoreWebView2() {
+      if let Ok(core19) = core.cast::<ICoreWebView2_19>() {
+        let level = if low {
+          COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW
+        } else {
+          COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL
+        };
+        let _ = core19.SetMemoryUsageTargetLevel(level);
+      }
+    }
+  });
+}
+
+#[cfg(windows)]
 pub fn resume_windows_webview(webview: &tauri::Webview) {
   let _ = webview.with_webview(|pwv| unsafe {
-    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_3;
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+      ICoreWebView2_19, ICoreWebView2_3, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
+    };
     use windows::core::{Interface, BOOL};
 
     if let Ok(core) = pwv.controller().CoreWebView2() {
+      if let Ok(core19) = core.cast::<ICoreWebView2_19>() {
+        let _ = core19.SetMemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL);
+      }
       if let Ok(core3) = core.cast::<ICoreWebView2_3>() {
         let mut suspended = BOOL::default();
         if core3.IsSuspended(&mut suspended).is_ok() && suspended.as_bool() {
@@ -5115,7 +5319,9 @@ pub async fn try_suspend_windows_webview(webview: &tauri::Webview) -> bool {
   let tx_slot = std::sync::Arc::new(std::sync::Mutex::new(Some(tx)));
   let tx_outer = std::sync::Arc::clone(&tx_slot);
   let scheduled = webview.with_webview(move |pwv| unsafe {
-    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_3;
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+      ICoreWebView2_19, ICoreWebView2_3, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW,
+    };
     use webview2_com::TrySuspendCompletedHandler;
     use windows::core::{Interface, BOOL};
 
@@ -5127,7 +5333,19 @@ pub async fn try_suspend_windows_webview(webview: &tauri::Webview) -> bool {
       }
       return;
     }
-    let core3 = match controller.CoreWebView2().and_then(|c| c.cast::<ICoreWebView2_3>()) {
+    let core = match controller.CoreWebView2() {
+      Ok(c) => c,
+      Err(_) => {
+        if let Some(sender) = tx_outer.lock().unwrap().take() {
+          let _ = sender.send(false);
+        }
+        return;
+      }
+    };
+    if let Ok(core19) = core.cast::<ICoreWebView2_19>() {
+      let _ = core19.SetMemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW);
+    }
+    let core3 = match core.cast::<ICoreWebView2_3>() {
       Ok(c) => c,
       Err(_) => {
         if let Some(sender) = tx_outer.lock().unwrap().take() {

@@ -18004,3 +18004,358 @@ html[data-platform="windows"] .desktop-shell.wx-desktop {
 .desktop-shell .appearance-swatch[data-appearance-accent="#ea580c"] { background: #ea580c !important; }
 .desktop-shell .appearance-swatch[data-appearance-accent="#db2777"] { background: #db2777 !important; }
 .desktop-shell .appearance-swatch[data-appearance-accent="#475569"] { background: #475569 !important; }
+
+/* ==========================================================================
+   9. Windows 20px iPhone-Style Rounded Shell, Settings Card Overhaul
+      & Full UI Typography / Alignment Unification
+   ========================================================================== */
+
+/* 9.1 Windows 20px outer rounded corners + concentric 14px floating cards */
+html[data-platform="windows"] .desktop-shell.wx-desktop {
+  border-radius: 20px !important;
+  overflow: hidden !important;
+  border: 1px solid color-mix(in srgb, var(--maam-border-strong) 75%, transparent) !important;
+}
+
+html[data-platform="windows"][data-maximized="true"] .desktop-shell.wx-desktop {
+  border-radius: 0 !important;
+  border: 0 !important;
+}
+
+.desktop-shell.wx-desktop .glass-topbar,
+.desktop-shell.wx-desktop .wx-rail.lg-dock-rail,
+.desktop-shell.wx-desktop .wx-middle-col,
+.desktop-shell.wx-desktop .wx-stage {
+  border-radius: 14px !important;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04) !important;
+}
+
+/* Keep left-list collapse/expand button centered cleanly in the 10px card gap */
+.desktop-shell.wx-desktop .wx-seam-toggle-btn {
+  top: 11px !important;
+  left: -8px !important;
+  width: 16px !important;
+  height: 28px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  padding: 0 !important;
+  border-radius: 999px !important;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.09) !important;
+}
+
+/* 9.2 Topbar unified control heights, typography & vertical alignment */
+.desktop-shell.wx-desktop .glass-topbar-left,
+.desktop-shell.wx-desktop .glass-topbar-right {
+  display: flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+}
+
+.desktop-shell.wx-desktop .glass-topbar-brand-img {
+  width: 24px !important;
+  height: 24px !important;
+  border-radius: 7px !important;
+  flex-shrink: 0 !important;
+}
+
+.desktop-shell.wx-desktop .glass-topbar-title {
+  font-size: 14px !important;
+  font-weight: 700 !important;
+  line-height: 1 !important;
+  letter-spacing: -0.01em !important;
+}
+
+.desktop-shell.wx-desktop .lg-topbar-chip {
+  height: 30px !important;
+  padding: 0 11px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  border-radius: 9px !important;
+  font-size: 12.5px !important;
+  font-weight: 550 !important;
+  line-height: 1 !important;
+}
+
+.desktop-shell.wx-desktop .glass-cmd-pill,
+.desktop-shell.wx-desktop .glass-seg-pill,
+.desktop-shell.wx-desktop .glass-account-pill,
+.desktop-shell.wx-desktop .glass-icon-pill {
+  height: 30px !important;
+  border-radius: 9px !important;
+  font-size: 12px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+}
+
+/* 9.3 Account list & stage header unified metadata typography & alignment */
+.desktop-shell.wx-desktop .wx-middle-col .wx-chat-row,
+.desktop-shell.wx-desktop .wx-middle-col .wx-contact-row {
+  border-radius: 10px !important;
+}
+
+.desktop-shell.wx-desktop .wx-middle-col .wx-chat-row.active,
+.desktop-shell.wx-desktop .wx-middle-col .wx-contact-row.active {
+  border-radius: 10px !important;
+}
+
+.desktop-shell.wx-desktop .wx-middle-col .wx-chat-row .wx-chat-avatar {
+  border-radius: 10px !important;
+}
+
+.desktop-shell.wx-desktop .wx-middle-col .wx-chat-row .wx-chat-top,
+.desktop-shell.wx-desktop .wx-middle-col .wx-chat-row .wx-quota-strip {
+  align-items: center !important;
+}
+
+.desktop-shell.wx-desktop .wx-middle-col .wx-chat-row .wx-brand-tag,
+.desktop-shell.wx-desktop .wx-middle-col .wx-chat-row .wx-quota-extra,
+.desktop-shell.wx-desktop .wx-middle-col .wx-chat-row .wx-quota-pct,
+.desktop-shell.wx-desktop .wx-middle-col .wx-chat-row .wx-quota-reset {
+  font-size: 10.5px !important;
+  line-height: 1.2 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+}
+
+.desktop-shell.wx-desktop .wx-middle-col .wx-chat-row .wx-brand-tag,
+.desktop-shell.wx-desktop .wx-middle-col .wx-chat-row .wx-quota-extra {
+  height: 19px !important;
+  padding: 0 6px !important;
+  border-radius: 6px !important;
+}
+
+.desktop-shell.wx-desktop .wx-stage-meta-row .wx-brand-tag,
+.desktop-shell.wx-desktop .wx-stage-meta-row .wx-stage-quota-pill,
+.desktop-shell.wx-desktop .wx-stage-meta-row .wx-stage-route-pill,
+.desktop-shell.wx-desktop .wx-stage-meta-row .wx-stage-mode-pill {
+  height: 22px !important;
+  padding: 0 8px !important;
+  border-radius: 6px !important;
+  font-size: 11px !important;
+  line-height: 1 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+}
+
+.desktop-shell.wx-desktop .wx-stage-meta-row .wx-mode-seg {
+  height: 22px !important;
+  border-radius: 6px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+}
+
+.desktop-shell.wx-desktop .wx-stage-meta-row .wx-mode-opt {
+  height: 18px !important;
+  font-size: 11px !important;
+  line-height: 1 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+}
+
+/* 9.4 Settings modal Apple/iOS card-grouped overhaul + unified typography */
+.desktop-shell > .inline-modal .settings-modal-card.is-two-col {
+  border-radius: 20px !important;
+  border: 1px solid var(--maam-border) !important;
+  box-shadow: 0 24px 64px rgba(15, 23, 42, 0.16), 0 4px 16px rgba(15, 23, 42, 0.06) !important;
+}
+
+.desktop-shell .settings-nav-col {
+  width: 196px !important;
+  flex: 0 0 196px !important;
+  padding: 18px 12px 14px !important;
+  gap: 4px !important;
+  background: var(--maam-canvas) !important;
+}
+
+.desktop-shell .settings-nav-title {
+  padding: 2px 10px 12px !important;
+  font-size: 15px !important;
+  font-weight: 700 !important;
+  letter-spacing: -0.01em !important;
+  text-transform: none !important;
+  color: var(--maam-text) !important;
+}
+
+.desktop-shell .settings-nav-item {
+  height: 36px !important;
+  padding: 0 11px !important;
+  gap: 9px !important;
+  border: 1px solid transparent !important;
+  border-left: 1px solid transparent !important;
+  border-radius: 10px !important;
+  font-size: 13px !important;
+  font-weight: 500 !important;
+  line-height: 1 !important;
+}
+
+.desktop-shell .settings-nav-item.active {
+  background: var(--maam-accent-soft) !important;
+  border-color: var(--maam-accent-border) !important;
+  color: var(--maam-accent) !important;
+  font-weight: 600 !important;
+}
+
+.desktop-shell .settings-nav-icon {
+  width: 16px;
+  height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  opacity: 0.82;
+}
+
+.desktop-shell .settings-nav-icon svg {
+  width: 15px;
+  height: 15px;
+  display: block;
+}
+
+.desktop-shell .settings-nav-item.active .settings-nav-icon {
+  opacity: 1;
+}
+
+.desktop-shell .settings-nav-footer {
+  background: var(--maam-canvas) !important;
+  padding-top: 10px !important;
+}
+
+.desktop-shell .settings-nav-link {
+  height: 34px !important;
+  padding: 0 11px !important;
+  gap: 9px !important;
+  border-radius: 10px !important;
+  font-size: 13px !important;
+  font-weight: 500 !important;
+  line-height: 1 !important;
+}
+
+.desktop-shell .settings-content-head {
+  height: 52px !important;
+  padding: 0 16px 0 22px !important;
+  font-size: 15px !important;
+  font-weight: 700 !important;
+  line-height: 1 !important;
+}
+
+.desktop-shell .settings-tab-body {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 12px !important;
+  padding: 14px 20px 18px !important;
+  background: var(--maam-canvas) !important;
+}
+
+.desktop-shell .settings-tab-body > .setting-row,
+.desktop-shell .settings-tab-body > .appearance-section,
+.desktop-shell .settings-tab-body > .setting-field {
+  padding: 14px 16px !important;
+  margin: 0 !important;
+  border: 1px solid var(--maam-border) !important;
+  border-radius: 14px !important;
+  background: var(--maam-surface) !important;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.03) !important;
+}
+
+.desktop-shell .settings-tab-body .appearance-section .setting-row,
+.desktop-shell .settings-tab-body .setting-field .setting-row {
+  padding: 10px 0 0 !important;
+  margin-top: 10px !important;
+  border: 0 !important;
+  border-top: 1px solid color-mix(in srgb, var(--maam-border) 70%, transparent) !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+.desktop-shell .settings-tab-body .setting-label,
+.desktop-shell .settings-tab-body .appearance-title,
+.desktop-shell .settings-tab-body .setting-field-head .modal-desc {
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  line-height: 1.4 !important;
+  color: var(--maam-text) !important;
+}
+
+.desktop-shell .settings-tab-body .appearance-sub,
+.desktop-shell .settings-tab-body .modal-hint,
+.desktop-shell .settings-tab-body .cache-policy-note,
+.desktop-shell .settings-tab-body .data-dir-portable-hint {
+  font-size: 12px !important;
+  line-height: 1.5 !important;
+  color: var(--maam-text-muted) !important;
+}
+
+.desktop-shell .settings-tab-body .data-dir-info-row {
+  display: flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  margin-top: 10px !important;
+}
+
+.desktop-shell .settings-tab-body .data-dir-save-row {
+  display: flex !important;
+  align-items: center !important;
+  gap: 10px !important;
+  margin-top: 12px !important;
+  flex-wrap: wrap !important;
+}
+
+.desktop-shell .settings-tab-body .data-dir-mode-row {
+  display: flex !important;
+  align-items: center !important;
+  gap: 4px !important;
+  margin-top: 10px !important;
+  padding: 3px !important;
+  border-radius: 10px !important;
+  border: 1px solid var(--maam-border) !important;
+  background: var(--maam-subtle) !important;
+}
+
+.desktop-shell .settings-tab-body .data-dir-mode-row .appearance-seg-btn {
+  flex: 1 1 0 !important;
+  height: 30px !important;
+  padding: 0 10px !important;
+  border-radius: 8px !important;
+  font-size: 12.5px !important;
+  font-weight: 550 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+}
+
+.desktop-shell .settings-tab-body .data-dir-mode-row .appearance-seg-btn.active {
+  background: var(--maam-surface) !important;
+  color: var(--maam-text) !important;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08) !important;
+}
+
+.desktop-shell .settings-tab-body .modal-input,
+.desktop-shell .settings-tab-body .setting-select {
+  height: 34px !important;
+  border-radius: 9px !important;
+  font-size: 12.5px !important;
+}
+
+.desktop-shell .settings-tab-body .btn,
+.desktop-shell .settings-content-footer .btn {
+  height: 34px !important;
+  padding: 0 14px !important;
+  border-radius: 9px !important;
+  font-size: 12.5px !important;
+  font-weight: 550 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+}
+
+.desktop-shell .settings-content-footer {
+  min-height: 56px !important;
+  padding: 10px 18px 10px 22px !important;
+}
+
+.desktop-shell .settings-content-footer .modal-hint {
+  font-size: 12px !important;
+}

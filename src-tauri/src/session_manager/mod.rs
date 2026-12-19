@@ -3369,6 +3369,9 @@ impl SessionManager {
           .map(|(k, entry)| (k.clone(), entry.last_used_ms))
           .collect();
         candidates.sort_by_key(|(_, last_used)| *last_used);
+        #[cfg(windows)]
+        let keep_recent = 1usize.min(locked.warm_pool.len());
+        #[cfg(not(windows))]
         let keep_recent = (max_warm / 2).clamp(2, 6).min(locked.warm_pool.len());
         for (victim, _) in candidates {
           if locked.warm_pool.len() <= keep_recent {
@@ -3406,7 +3409,7 @@ impl SessionManager {
               && entry.paint_ready
               && entry.popup_label.is_none()
               && entry.last_used_ms > 0
-              && now.saturating_sub(entry.last_used_ms) >= 180_000
+              && now.saturating_sub(entry.last_used_ms) >= 45_000
               && locked.active_slot.as_ref().map(|s| &s.account_key) != Some(*k)
               && !locked.desktop_extra_webviews.iter().any(|(ek, ..)| ek == *k)
               && locked.in_flight_group_members.get(*k).copied().unwrap_or(0) == 0
@@ -3505,6 +3508,8 @@ impl SessionManager {
           locked.invalidate_webview_layout_cache(&label);
           if let Some(wv) = app.get_webview(&label) {
             let _ = wv.hide();
+            #[cfg(windows)]
+            platform::set_windows_webview_memory_usage_low(&wv, true);
           }
         }
       }
@@ -3787,6 +3792,8 @@ impl SessionManager {
         if locked.should_hide_webview(&entry.webview_label) {
           if let Some(wv) = app.get_webview(&entry.webview_label) {
             let _ = wv.hide();
+            #[cfg(windows)]
+            platform::set_windows_webview_memory_usage_low(&wv, true);
           }
         }
       }
@@ -3837,6 +3844,22 @@ impl SessionManager {
               });
               #[cfg(target_os = "macos")]
               platform::apply_macos_webview_bottom_corners(&acc_wv, 19.0);
+              #[cfg(windows)]
+              {
+                let scale = app
+                  .get_window("main")
+                  .and_then(|w| w.scale_factor().ok())
+                  .unwrap_or(1.0);
+                let radius_px = (14.0 * scale).round() as i32;
+                platform::apply_windows_webview_rounded_corners(
+                  &acc_wv,
+                  rect.2,
+                  rect.3,
+                  radius_px,
+                  true,
+                );
+                platform::set_windows_webview_memory_usage_low(&acc_wv, false);
+              }
               let _ = acc_wv.show();
             }
             platform::raise_desktop_webview_to_front(&acc_wv);
@@ -3890,6 +3913,22 @@ impl SessionManager {
             });
             #[cfg(target_os = "macos")]
             platform::apply_macos_webview_bottom_corners(&wv, 14.0);
+            #[cfg(windows)]
+            {
+              let scale = app
+                .get_window("main")
+                .and_then(|w| w.scale_factor().ok())
+                .unwrap_or(1.0);
+              let radius_px = (14.0 * scale).round() as i32;
+              platform::apply_windows_webview_rounded_corners(
+                &wv,
+                rect.2,
+                rect.3,
+                radius_px,
+                false,
+              );
+              platform::set_windows_webview_memory_usage_low(&wv, false);
+            }
             let _ = wv.show();
           }
           platform::raise_desktop_webview_to_front(&wv);
