@@ -4702,6 +4702,7 @@ function renderDesktopTopCapsuleBar(state: ManagerSnapshot): string {
       </div>
       <div class="glass-topbar-right">
         <button id="glass-cmd-palette-btn" class="glass-cmd-pill" title="${tHtml("打开快速命令与搜索")}" type="button">
+          <span class="glass-cmd-icon">${ICON_SEARCH}</span>
           <span>${tHtml("命令")}</span>
           <span class="glass-cmd-kbd">${kbdText}</span>
         </button>
@@ -5032,12 +5033,13 @@ function renderDesktopChatsTab(state: ManagerSnapshot, query: string): string {
               return av ? `<img src="${escapeHtml(av)}" alt="" class="wx-avatar-img" data-avatar-fallback="${escapeHtml(computeAvatarText(acc))}" />` : `<span>${escapeHtml(computeAvatarText(acc))}</span>`;
             })()}
             <span class="wx-micro-badge">${renderProviderLogo(prov, "wx-micro-logo")}</span>
-            ${unread > 0 ? renderUnreadBadgeHtml(unread) : renderPresencePip(presence)}
+            ${unread > 0 ? renderUnreadBadgeHtml(unread) : ""}
           </div>
           <div class="wx-chat-body">
             <div class="wx-chat-top">
+              <span class="wx-row-presence-dot ${presence.state}" title="${escapeHtml(presence.label)}"></span>
               <span class="wx-chat-name">${escapeHtml(localizeAccountAlias(acc.alias))}</span>
-              <span class="wx-brand-tag ${lightweight ? "proto" : "web"}">${escapeHtml(localizeProviderShortName(prov))}${lightweight ? t(" ⚡") : ""}</span>
+              <span class="wx-brand-tag ${lightweight ? "proto" : "web"}">${escapeHtml(localizeProviderShortName(prov))} · ${lightweight ? t("协议") : t("网页")}</span>
               ${timeText ? `<span class="wx-chat-time">${escapeHtml(timeText)}</span>` : ""}
             </div>
             <div class="wx-chat-sub">
@@ -6048,17 +6050,23 @@ function renderDesktopStageArea(
           <div class="wx-stage-title-wrap" data-wx-drag="1">
             ${renderDesktopPaneToggleGroup()}
             <span class="wx-hdr-presence ${presence.state}" title="${escapeHtml(presence.label)}"></span>
-            <span class="wx-stage-title">${escapeHtml(localizeAccountAlias(activeAcc.alias))}</span>
-            <span class="wx-brand-tag">${escapeHtml(localizeProviderShortName(prov))}</span>
-            ${modeHtml}
-            ${
-              presence.state === "limited"
-                ? `<button class="wx-limit-switch-btn" data-smart-switch-provider="${escapeHtml(activeAcc.providerId)}" type="button" title="${tHtml("当前账号已达限额，点击智能切到有余量的账号")}">${tHtml("已限额{0} · 智能切号", presence.resetText ? ` · ${escapeHtml(presence.resetText)}` : "")}</button>`
-                : activeAcc.quotaText
-                  ? `<span class="wx-stage-quota-pill ${quotaState.status}">${escapeHtml(tBackend(activeAcc.quotaText))}</span>`
-                  : ""
-            }
-            ${routeLabel ? `<span class="wx-stage-route-pill">${escapeHtml(routeLabel)}</span>` : ""}
+            <div class="wx-stage-title-stack" data-wx-drag="1">
+              <div class="wx-stage-title-row" data-wx-drag="1">
+                <span class="wx-stage-title">${escapeHtml(localizeAccountAlias(activeAcc.alias))}</span>
+              </div>
+              <div class="wx-stage-meta-row" data-wx-drag="1">
+                <span class="wx-brand-tag">${escapeHtml(localizeProviderShortName(prov))}</span>
+                ${modeHtml}
+                ${
+                  presence.state === "limited"
+                    ? `<button class="wx-limit-switch-btn" data-smart-switch-provider="${escapeHtml(activeAcc.providerId)}" type="button" title="${tHtml("当前账号已达限额，点击智能切到有余量的账号")}">${tHtml("已限额{0} · 智能切号", presence.resetText ? ` · ${escapeHtml(presence.resetText)}` : "")}</button>`
+                    : activeAcc.quotaText
+                      ? `<span class="wx-stage-quota-pill ${quotaState.status}">${escapeHtml(tBackend(activeAcc.quotaText))}</span>`
+                      : ""
+                }
+                ${routeLabel ? `<span class="wx-stage-route-pill">${escapeHtml(routeLabel)}</span>` : ""}
+              </div>
+            </div>
           </div>
           <div class="wx-stage-actions">
             ${
@@ -13606,9 +13614,15 @@ function renderDirectChatShell(state: ManagerSnapshot, cfg: DirectShellConfig): 
         <div class="cue-direct-identity wx-direct-ident" data-wx-drag="1">
           ${renderDesktopPaneToggleGroup()}
           ${cfg.presenceDotHtml ?? ""}
-          <span class="cue-direct-name">${escapeHtml(cfg.displayName)}</span>
-          ${cfg.modeSegHtml ?? cfg.badgeHtml}
-          ${cfg.quotaPillHtml ?? ""}
+          <div class="wx-stage-title-stack" data-wx-drag="1">
+            <div class="wx-stage-title-row" data-wx-drag="1">
+              <span class="cue-direct-name">${escapeHtml(cfg.displayName)}</span>
+            </div>
+            <div class="wx-stage-meta-row" data-wx-drag="1">
+              ${cfg.modeSegHtml ?? cfg.badgeHtml}
+              ${cfg.quotaPillHtml ?? ""}
+            </div>
+          </div>
         </div>
         <div class="group-header-actions cue-direct-actions">
           <button id="direct-search-toggle-btn" class="btn ${directSearchOpen ? "primary" : ""}" type="button" title="${tHtml("搜索当前对话")}">${ICON_SEARCH}</button>

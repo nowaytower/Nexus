@@ -17363,3 +17363,510 @@ svg:has(#maam-window-squircle) {
   height: 34px !important;
   min-width: 34px !important;
 }
+/* ==========================================================================
+   Floating Card Desktop UI Overhaul (Matches Mockup Design)
+   Clean solid-surface cards over soft cool-gray canvas, zero backdrop blur.
+   ========================================================================== */
+:root {
+  --maam-canvas: #f2f4f8;
+  --maam-rail: #ffffff;
+  --maam-list: #ffffff;
+  --maam-surface: #ffffff;
+  --maam-subtle: #f3f5f8;
+  --maam-hover: #f5f7fb;
+  --maam-border: #e6e9f0;
+  --maam-border-strong: #d5dbe6;
+  --maam-text: #111827;
+  --maam-text-secondary: #4b5563;
+  --maam-text-muted: #8b95a5;
+  --maam-accent: var(--primary, #4f46e5);
+  --maam-accent-soft: color-mix(in srgb, var(--maam-accent) 9%, #ffffff);
+  --maam-accent-border: color-mix(in srgb, var(--maam-accent) 26%, #e6e9f0);
+  --maam-pill-bg: color-mix(in srgb, var(--maam-accent) 10%, #ffffff);
+  --maam-pill-text: var(--maam-accent);
+}
+
+:root[data-theme="dark"] {
+  --maam-canvas: #0f141e;
+  --maam-rail: #18202c;
+  --maam-list: #18202c;
+  --maam-surface: #18202c;
+  --maam-subtle: #222c3c;
+  --maam-hover: #263144;
+  --maam-border: #2a3548;
+  --maam-border-strong: #3a475e;
+  --maam-text: #f3f4f6;
+  --maam-text-secondary: #c3cad6;
+  --maam-text-muted: #8b9bb4;
+  --maam-accent-soft: color-mix(in srgb, var(--maam-accent) 18%, #18202c);
+  --maam-accent-border: color-mix(in srgb, var(--maam-accent) 44%, #2a3548);
+  --maam-pill-bg: color-mix(in srgb, var(--maam-accent) 20%, #18202c);
+  --maam-pill-text: color-mix(in srgb, var(--maam-accent) 72%, #ffffff);
+}
+
+/* 1. Outer canvas + floating white rounded cards */
+html[data-platform="windows"],
+html[data-platform="windows"] body,
+html[data-platform="windows"] #app {
+  background: var(--maam-canvas) !important;
+}
+
+.desktop-shell.wx-desktop,
+html[data-platform="windows"] .desktop-shell.wx-desktop {
+  width: 100% !important;
+  height: 100% !important;
+  padding: 10px !important;
+  gap: 10px !important;
+  background: var(--maam-canvas) !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  clip-path: none !important;
+}
+
+.desktop-shell.wx-desktop .wx-workspace-body {
+  gap: 10px !important;
+  background: transparent !important;
+  overflow: visible !important;
+}
+
+.desktop-shell.wx-desktop .glass-topbar,
+.desktop-shell.wx-desktop .wx-rail.lg-dock-rail,
+.desktop-shell.wx-desktop .wx-middle-col,
+.desktop-shell.wx-desktop .wx-stage {
+  background: var(--maam-surface) !important;
+  border: 1px solid var(--maam-border) !important;
+  border-radius: 12px !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03) !important;
+}
+
+.desktop-shell.wx-desktop .wx-middle-col,
+.desktop-shell.wx-desktop .wx-stage {
+  overflow: hidden !important;
+}
+
+.desktop-shell.wx-desktop .wx-middle-col.is-collapsed,
+.desktop-shell.wx-desktop .wx-rail.is-collapsed {
+  margin-right: -10px !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+/* 2. Topbar refinement */
+.desktop-shell.wx-desktop .glass-topbar {
+  height: 48px !important;
+  flex: 0 0 48px !important;
+  padding: 0 12px 0 14px !important;
+}
+
+.desktop-shell.wx-desktop .glass-cmd-pill {
+  height: 30px !important;
+  padding: 0 8px 0 10px !important;
+  gap: 6px !important;
+  border: 1px solid var(--maam-border) !important;
+  border-radius: 8px !important;
+  background: var(--maam-subtle) !important;
+  color: var(--maam-text-secondary) !important;
+}
+
+.desktop-shell.wx-desktop .glass-cmd-icon {
+  display: inline-flex;
+  align-items: center;
+  color: var(--maam-text-muted);
+}
+
+.desktop-shell.wx-desktop .glass-seg-pill {
+  height: 30px !important;
+  padding: 2px !important;
+  border-radius: 8px !important;
+  background: var(--maam-subtle) !important;
+  border: 1px solid var(--maam-border) !important;
+}
+
+.desktop-shell.wx-desktop .glass-seg-pill .glass-seg-btn {
+  height: 24px !important;
+  border-radius: 6px !important;
+}
+
+.desktop-shell.wx-desktop .glass-seg-pill .glass-seg-btn.active {
+  background: var(--maam-surface) !important;
+  border-color: var(--maam-border) !important;
+  color: var(--maam-text) !important;
+}
+
+.desktop-shell.wx-desktop .glass-account-pill,
+.desktop-shell.wx-desktop .glass-icon-pill {
+  height: 30px !important;
+  border-radius: 8px !important;
+}
+
+.desktop-shell.wx-desktop .glass-icon-pill {
+  width: 30px !important;
+}
+
+/* 3. Left Rail refinement */
+.desktop-shell.wx-desktop .wx-rail.lg-dock-rail {
+  flex: 0 0 58px !important;
+  width: 58px !important;
+  padding: 10px 0 10px !important;
+  gap: 6px !important;
+}
+
+.desktop-shell.wx-desktop .wx-rail-footer {
+  padding: 8px 0 2px !important;
+  gap: 4px !important;
+}
+
+/* 4. Middle Column (Account List) refinement */
+.desktop-shell.wx-desktop .wx-middle-col .wx-search-bar {
+  height: 50px !important;
+  flex-basis: 50px !important;
+  padding: 9px 10px !important;
+  background: var(--maam-surface) !important;
+  border-bottom: 1px solid var(--maam-border) !important;
+}
+
+.desktop-shell.wx-desktop .wx-middle-col .wx-search-box {
+  height: 32px !important;
+  border-radius: 8px !important;
+  background: var(--maam-subtle) !important;
+  border: 1px solid transparent !important;
+}
+
+.desktop-shell.wx-desktop .wx-middle-col .wx-search-box:focus-within {
+  background: var(--maam-surface) !important;
+  border-color: var(--maam-accent) !important;
+}
+
+.desktop-shell.wx-desktop .wx-middle-col .wx-plus-btn {
+  width: 32px !important;
+  height: 32px !important;
+  flex: 0 0 32px !important;
+  border-radius: 8px !important;
+  background: var(--maam-surface) !important;
+  border: 1px solid var(--maam-border) !important;
+}
+
+.desktop-shell.wx-desktop .wx-middle-col .wx-list-scroll {
+  padding: 6px 8px 10px !important;
+  background: var(--maam-surface) !important;
+  gap: 3px !important;
+}
+
+.desktop-shell.wx-desktop .wx-middle-col .wx-chat-row,
+.desktop-shell.wx-desktop .wx-middle-col .wx-contact-row {
+  padding: 10px 10px !important;
+  gap: 10px !important;
+  border-radius: 8px !important;
+  border-bottom: 1px solid transparent !important;
+}
+
+.desktop-shell.wx-desktop .wx-middle-col .wx-chat-row + .wx-chat-row {
+  border-top: 1px solid color-mix(in srgb, var(--maam-border) 55%, transparent) !important;
+  border-top-left-radius: 0 !important;
+  border-top-right-radius: 0 !important;
+}
+
+.desktop-shell.wx-desktop .wx-middle-col .wx-chat-row.active,
+.desktop-shell.wx-desktop .wx-middle-col .wx-chat-row.active + .wx-chat-row {
+  border-top-color: transparent !important;
+}
+
+.desktop-shell.wx-desktop .wx-middle-col .wx-chat-row.active,
+.desktop-shell.wx-desktop .wx-middle-col .wx-contact-row.active {
+  background: var(--maam-accent-soft) !important;
+  border-radius: 8px !important;
+  box-shadow: inset 3px 0 0 var(--maam-accent) !important;
+}
+
+.desktop-shell.wx-desktop .wx-middle-col .wx-chat-row .wx-chat-avatar {
+  width: 38px !important;
+  height: 38px !important;
+  flex: 0 0 38px !important;
+  border-radius: 8px !important;
+}
+
+.desktop-shell.wx-desktop .wx-middle-col .wx-chat-row .wx-micro-badge {
+  width: 15px !important;
+  height: 15px !important;
+  right: -3px !important;
+  bottom: -3px !important;
+  border-radius: 5px !important;
+}
+
+.wx-row-presence-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: #9ca3af;
+}
+
+.wx-row-presence-dot.online {
+  background: #10b981;
+}
+
+.wx-row-presence-dot.low {
+  background: #f59e0b;
+}
+
+.wx-row-presence-dot.limited,
+.wx-row-presence-dot.offline {
+  background: #ef4444;
+}
+
+.desktop-shell.wx-desktop .wx-middle-col .wx-chat-row .wx-chat-body {
+  gap: 5px !important;
+}
+
+.desktop-shell.wx-desktop .wx-middle-col .wx-chat-row .wx-chat-top {
+  gap: 6px !important;
+}
+
+.desktop-shell.wx-desktop .wx-middle-col .wx-chat-row .wx-chat-name {
+  flex: 1 1 auto !important;
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+}
+
+.desktop-shell.wx-desktop .wx-middle-col .wx-chat-row .wx-brand-tag {
+  margin-left: auto !important;
+  padding: 2px 6px !important;
+  border-radius: 5px !important;
+  background: var(--maam-pill-bg) !important;
+  color: var(--maam-pill-text) !important;
+  font-size: 10px !important;
+  font-weight: 550 !important;
+  opacity: 1 !important;
+}
+
+.desktop-shell.wx-desktop .wx-middle-col .wx-chat-row .wx-quota-strip {
+  margin-top: 2px !important;
+  column-gap: 6px !important;
+}
+
+.desktop-shell.wx-desktop .wx-middle-col .wx-chat-row .wx-quota-bar {
+  height: 4px !important;
+  border-radius: 999px !important;
+  --quota-fill: #10b981 !important;
+}
+
+.desktop-shell.wx-desktop .wx-middle-col .wx-chat-row .wx-quota-bar.level-warn {
+  --quota-fill: #f59e0b !important;
+}
+
+.desktop-shell.wx-desktop .wx-middle-col .wx-chat-row .wx-quota-bar.level-danger,
+.desktop-shell.wx-desktop .wx-middle-col .wx-chat-row .wx-quota-bar.limited {
+  --quota-fill: #ef4444 !important;
+}
+
+.desktop-shell.wx-desktop .wx-middle-col .wx-chat-row .wx-quota-pct {
+  font-size: 10.5px !important;
+  font-weight: 650 !important;
+  color: var(--maam-text-secondary) !important;
+}
+
+.desktop-shell.wx-desktop .wx-middle-col .wx-chat-row .wx-quota-extra {
+  padding: 1.5px 6px !important;
+  border-radius: 4px !important;
+  background: var(--maam-pill-bg) !important;
+  color: var(--maam-pill-text) !important;
+  font-size: 10px !important;
+  font-weight: 550 !important;
+}
+
+.desktop-shell.wx-desktop .wx-middle-col .wx-chat-row .wx-quota-reset {
+  font-size: 10px !important;
+  color: var(--maam-text-muted) !important;
+}
+
+/* 5. Right Stage Two-Row Header (WebView + Native Direct Chat) */
+.desktop-shell.wx-desktop .wx-stage-header,
+.desktop-shell.wx-desktop .cue-direct-header {
+  height: 60px !important;
+  min-height: 60px !important;
+  flex: 0 0 60px !important;
+  padding: 8px 14px 8px 16px !important;
+  background: var(--maam-surface) !important;
+  border-bottom: 1px solid var(--maam-border) !important;
+}
+
+.desktop-shell.wx-desktop .wx-stage-title-wrap,
+.desktop-shell.wx-desktop .cue-direct-identity {
+  align-items: center !important;
+  gap: 10px !important;
+}
+
+.wx-stage-title-stack {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+
+.wx-stage-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.wx-stage-meta-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex-wrap: nowrap;
+  overflow: hidden;
+}
+
+.desktop-shell.wx-desktop .wx-stage-title,
+.desktop-shell.wx-desktop .cue-direct-name {
+  font-size: 13.5px !important;
+  font-weight: 650 !important;
+  line-height: 1.25 !important;
+  color: var(--maam-text) !important;
+}
+
+.desktop-shell.wx-desktop .wx-stage-meta-row .wx-brand-tag {
+  border: 0 !important;
+  border-radius: 5px !important;
+  padding: 2px 7px !important;
+  background: var(--maam-pill-bg) !important;
+  color: var(--maam-pill-text) !important;
+  font-size: 10.5px !important;
+  font-weight: 600 !important;
+}
+
+.desktop-shell.wx-desktop .wx-stage-meta-row .wx-stage-quota-pill,
+.desktop-shell.wx-desktop .wx-stage-meta-row .wx-stage-route-pill,
+.desktop-shell.wx-desktop .wx-stage-meta-row .wx-stage-mode-pill {
+  border: 0 !important;
+  border-radius: 5px !important;
+  padding: 2px 7px !important;
+  background: var(--maam-subtle) !important;
+  color: var(--maam-text-secondary) !important;
+  font-size: 10.5px !important;
+}
+
+.desktop-shell.wx-desktop .wx-stage-meta-row .wx-mode-seg {
+  height: 22px !important;
+  padding: 2px !important;
+  border: 0 !important;
+  border-radius: 5px !important;
+  background: var(--maam-subtle) !important;
+}
+
+.desktop-shell.wx-desktop .wx-stage-meta-row .wx-mode-opt {
+  height: 18px !important;
+  padding: 0 6px !important;
+  font-size: 10.5px !important;
+}
+
+.desktop-shell.wx-desktop .wx-stage-meta-row .wx-mode-opt.active {
+  background: var(--maam-surface) !important;
+  color: var(--maam-text) !important;
+}
+
+/* 6. Native Chat Messages & Composer (Restore sender name/time & clean gray cards) */
+.desktop-shell.wx-desktop .group-messages {
+  background: var(--maam-surface) !important;
+  padding: 18px 22px !important;
+  gap: 14px !important;
+}
+
+.desktop-shell.wx-desktop .chat-time-divider span {
+  background: transparent !important;
+  color: var(--maam-text-muted) !important;
+  font-size: 11px !important;
+}
+
+.desktop-shell.wx-desktop .group-msg-head,
+.desktop-shell.wx-desktop .group-msg-meta {
+  display: flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  margin-bottom: 4px !important;
+}
+
+.desktop-shell.wx-desktop .group-msg-name {
+  display: inline-block !important;
+  font-size: 11.5px !important;
+  font-weight: 600 !important;
+  color: var(--maam-text-secondary) !important;
+}
+
+.desktop-shell.wx-desktop .group-msg-time {
+  font-size: 11px !important;
+  color: var(--maam-text-muted) !important;
+}
+
+.desktop-shell.wx-desktop .group-msg .group-bubble,
+.desktop-shell.wx-desktop .group-msg.assistant .group-bubble {
+  background: var(--maam-subtle) !important;
+  border: 0 !important;
+  border-radius: 10px !important;
+  padding: 12px 15px !important;
+  color: var(--maam-text) !important;
+}
+
+.desktop-shell.wx-desktop .group-msg.user .group-bubble {
+  background: var(--maam-accent-soft) !important;
+  border: 1px solid var(--maam-accent-border) !important;
+  border-radius: 10px !important;
+  padding: 12px 15px !important;
+  color: var(--maam-text) !important;
+}
+
+.desktop-shell.wx-desktop .group-bubble .group-msg-text {
+  font-size: 13px !important;
+  line-height: 1.65 !important;
+}
+
+.desktop-shell.wx-desktop .group-composer,
+.desktop-shell.wx-desktop .wx-group-composer {
+  background: var(--maam-surface) !important;
+  border-top: 1px solid var(--maam-border) !important;
+  padding: 12px 18px 14px !important;
+}
+
+.desktop-shell.wx-desktop .group-input-row {
+  border: 1px solid var(--maam-border) !important;
+  border-radius: 10px !important;
+  background: var(--maam-surface) !important;
+  padding: 6px 8px !important;
+}
+
+.desktop-shell.wx-desktop .group-input-row:focus-within {
+  border-color: var(--maam-accent) !important;
+}
+/* 7. 修复收起左侧列表时，折叠按钮与右侧 WebView 左移遮挡左侧图标栏的 Bug */
+.desktop-shell.wx-desktop .wx-seam-toggle-slot {
+  width: 0 !important;
+  flex: 0 0 0px !important;
+  margin: 0 -5px !important;
+  position: relative !important;
+  z-index: 12 !important;
+  pointer-events: none !important;
+}
+
+.desktop-shell.wx-desktop .wx-seam-toggle-btn {
+  position: absolute !important;
+  top: 15px !important;
+  left: -7px !important;
+  width: 14px !important;
+  height: 28px !important;
+  border-radius: 999px !important;
+  border: 1px solid var(--maam-border-strong) !important;
+  background: var(--maam-surface) !important;
+  color: var(--maam-text-secondary) !important;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08) !important;
+  pointer-events: auto !important;
+}
+
+.desktop-shell.wx-desktop .wx-seam-toggle-btn:hover {
+  border-color: var(--maam-accent) !important;
+  color: var(--maam-accent) !important;
+  background: var(--maam-accent-soft) !important;
+}
