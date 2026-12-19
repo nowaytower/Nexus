@@ -17870,3 +17870,11 @@ html[data-platform="windows"] .desktop-shell.wx-desktop {
   color: var(--maam-accent) !important;
   background: var(--maam-accent-soft) !important;
 }
+/* 8. 修复强调色 7 个预设色块变白的问题（通过 data-appearance-accent 属性直接着色，不依赖内联 style） */
+.desktop-shell .appearance-swatch[data-appearance-accent="#4f46e5"] { background: #4f46e5 !important; }
+.desktop-shell .appearance-swatch[data-appearance-accent="#0284c7"] { background: #0284c7 !important; }
+.desktop-shell .appearance-swatch[data-appearance-accent="#0d9488"] { background: #0d9488 !important; }
+.desktop-shell .appearance-swatch[data-appearance-accent="#059669"] { background: #059669 !important; }
+.desktop-shell .appearance-swatch[data-appearance-accent="#ea580c"] { background: #ea580c !important; }
+.desktop-shell .appearance-swatch[data-appearance-accent="#db2777"] { background: #db2777 !important; }
+.desktop-shell .appearance-swatch[data-appearance-accent="#475569"] { background: #475569 !important; }
