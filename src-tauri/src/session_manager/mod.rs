@@ -1139,12 +1139,19 @@ impl SessionManager {
   /// Used by low-priority cache maintenance to leave WebView profiles that
   /// are still alive in the warm pool alone. It only takes a non-blocking
   /// snapshot of the keys and treats a busy manager as active.
-  #[cfg_attr(not(desktop), allow(dead_code))]
+  #[cfg(desktop)]
   pub(crate) fn is_webview_profile_active(&self, uuid: &str) -> bool {
     match self.inner.try_lock() {
       Ok(locked) => locked.warm_pool.keys().any(|key| key.uuid == uuid),
       Err(_) => true,
     }
+  }
+
+  /// Android and iOS do not own a desktop warm pool of WebView2 profiles.
+  #[cfg(not(desktop))]
+  pub(crate) fn is_webview_profile_active(&self, uuid: &str) -> bool {
+    let _ = uuid;
+    false
   }
 
   pub fn new(app_data_dir: PathBuf) -> Self {
