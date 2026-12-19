@@ -2,6 +2,12 @@
 
 本文件记录中文版本更新说明；GitHub Release 的更新日志会自动读取对应版本段落（见 `scripts/make-release-manifest.mjs`）。
 
+## 0.9.22
+
+### 图标更新
+- 全量换用全新的 Liquid Glass 立体玻璃卡片图标：Windows 安装版/便携版、浏览器扩展、Android 启动图标、网页 favicon 与官网 Logo 同步更新
+- Android 自适应图标背景色同步改为与新图标搭配的紫靛色
+
 ## 0.9.21
 
 ### 界面重构：浮动卡片式桌面布局
