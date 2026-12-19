@@ -15828,7 +15828,7 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
       </div>
       <div class="group-header-actions wx-group-hdr-ops">
         <button id="group-search-toggle-btn" class="wx-hdr-btn icon-only ${groupSearchOpen ? "active" : ""}" type="button" title="${tHtml("搜索群聊消息")}">${ICON_SEARCH}</button>
-        <button id="group-knowledge-btn" class="wx-hdr-btn ${knowledgeCount > 0 ? "active" : ""}" type="button" title="${tHtml("共享上下文与技能")}">${tHtml("知识库{0}", knowledgeCount > 0 ? ` (${knowledgeCount})` : "")}</button>
+        <button id="group-knowledge-btn" class="wx-hdr-btn wx-knowledge-pill ${knowledgeCount > 0 ? "active" : ""}" type="button" title="${tHtml("共享上下文与技能")}"><span class="wx-knowledge-icon">${ICON_NOTEBOOK_SM}</span><span>${tHtml("知识库")}</span>${knowledgeCount > 0 ? `<span class="wx-knowledge-count">${knowledgeCount}</span>` : ""}</button>
       </div>
     </div>
   `;
