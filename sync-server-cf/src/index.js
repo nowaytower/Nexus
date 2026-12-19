@@ -310,7 +310,7 @@ export class SyncHubDO {
     const cleanName =
       typeof deviceName === "string" && deviceName.trim()
         ? Array.from(deviceName.trim()).slice(0, 80).join("")
-        : "Diehao Client";
+        : "Nexus Client";
     const cleanPlatform =
       typeof platform === "string" && platform.trim()
         ? Array.from(platform.trim()).slice(0, 32).join("")

@@ -39,7 +39,7 @@ Authorization: Bearer <TOKEN>
 External Stdio MCP Preset (Playwright):
 npx -y @playwright/mcp@latest`;
 
-  const MAC_XATTR_CMD = `xattr -rd com.apple.quarantine /Applications/叠号.app`;
+  const MAC_XATTR_CMD = `xattr -rd com.apple.quarantine /Applications/灵枢.app`;
 
   const CHAPTERS = [
     {
@@ -50,7 +50,7 @@ npx -y @playwright/mcp@latest`;
         title: "第一章 · 多账号隔离、协议接入与常规设置",
         subtitle: "从首次安装、原生容器多开、ChatGPT Dot / 小豆直连、导入 Cookie 到个性化常规设置全流程",
         overview:
-          "叠号为每一个账号分配操作系统级别的独立存储容器（macOS / iOS 使用独立 UUID 的 WKWebsiteDataStore，Windows 使用独立 WebView2 数据目录，Android 使用 MULTI_PROFILE）。同一平台可同时登录任意多个账号，Cookie、LocalStorage 与登录态彻底隔离，互不串号。",
+          "灵枢为每一个账号分配操作系统级别的独立存储容器（macOS / iOS 使用独立 UUID 的 WKWebsiteDataStore，Windows 使用独立 WebView2 数据目录，Android 使用 MULTI_PROFILE）。同一平台可同时登录任意多个账号，Cookie、LocalStorage 与登录态彻底隔离，互不串号。",
         tags: ["Muse · Meta", "Hark", "Cue · Manus", "小豆 · 豆包", "ChatGPT · Dot", "Instinct", "Grok Bot", "自定义站点"],
         sections: [
           {
@@ -58,9 +58,9 @@ npx -y @playwright/mcp@latest`;
             num: "1.1",
             title: "首次安装、多账号创建与实时额度总览",
             subtitle: "掌握三栏工作台布局、平台自定义排序、协议直连与内嵌 WebView 自由切换",
-            summary: "打开叠号即可看到微信风格的三栏主界面：最左侧为服务平台与功能导航，中间为隔离账号与群聊列表，右侧为独立对话区或内嵌网页视图。",
+            summary: "打开灵枢即可看到微信风格的三栏主界面：最左侧为服务平台与功能导航，中间为隔离账号与群聊列表，右侧为独立对话区或内嵌网页视图。",
             bullets: [
-              ["首次安装提示（macOS）：", "打开 DMG 后请务必先将「叠号.app」拖入 /Applications 目录；若弹出「已损坏」或「无法验证开发者」，执行下方终端命令移除隔离属性即可正常打开。"],
+              ["首次安装提示（macOS）：", "打开 DMG 后请务必先将「灵枢.app」拖入 /Applications 目录；若弹出「已损坏」或「无法验证开发者」，执行下方终端命令移除隔离属性即可正常打开。"],
               ["创建隔离账号：", "在左侧栏选中对应服务（如 Muse · Meta、Hark、Cue · Manus、Instinct、Grok Bot 等），点击右上角「+ 新增」，即可分配独立容器打开登录窗口。"],
               ["轻量直连 ↔ WebView 切换：", "协议型服务登录后默认进入轻量直连聊天界面，回复流畅且节省资源；需要操作网页端完整设置或重新验证时，可随时一键切换为内嵌 WebView 窗口。"],
               ["实时额度与自定义排序：", "账号行紧凑展示剩余额度与状态，当主号限流或耗尽时自动切换到剩余最高账号；点击排序按钮可自由调整左侧平台顺序。"],
@@ -79,7 +79,7 @@ npx -y @playwright/mcp@latest`;
             num: "1.2",
             title: "ChatGPT · Dot 与小豆（豆包）原生协议接入",
             subtitle: "无需繁琐配置，通过 OAuth、手机号验证或扫码直连原生通道并同步完整额度",
-            summary: "除常规网页容器外，叠号对 ChatGPT · Dot 与小豆提供了高稳定性的原生协议接入能力。",
+            summary: "除常规网页容器外，灵枢对 ChatGPT · Dot 与小豆提供了高稳定性的原生协议接入能力。",
             bullets: [
               ["ChatGPT · Dot 官方 OAuth 登录：", "点击 ChatGPT · Dot 右侧「+ 新增」，选择「官方 OAuth 登录」，应用将拉起系统默认浏览器完成 OpenAI 授权并自动回调 localhost:1455 接入 aeon 原生通道。"],
               ["查看 Dot 完整额度明细：", "接入后账号栏自动同步 5 小时限额、周限额与 Credits 余额，将鼠标悬浮在账号行上即可查看完整明细，支持单聊与加入多 AI 群聊。"],
@@ -91,11 +91,11 @@ npx -y @playwright/mcp@latest`;
             num: "1.3",
             title: "导入 Cookie 登录（解决 Google OAuth 内嵌限制）",
             subtitle: "单域与双域 Cookie 区别详解，以及 Chrome 一键导出粘贴操作步骤",
-            summary: "如果某个平台（如 Muse · Meta）使用 Google 第三方登录时受内嵌 WebView 限制，可直接把日常浏览器里已登录的 Cookie 导出后粘贴到叠号中。",
+            summary: "如果某个平台（如 Muse · Meta）使用 Google 第三方登录时受内嵌 WebView 限制，可直接把日常浏览器里已登录的 Cookie 导出后粘贴到灵枢中。",
             bullets: [
               ["单域 vs 双域 Cookie 的关键区别（以 Muse · Meta 为例）：", "仅导入 muse.ai 单域 Cookie 可正常对话、使用 Space 与同步额度，但因缺少 .meta.com 凭据无法自动识别邮箱（可点击「手动改名」自定义备注）；同时导入 muse.ai + meta.com 双域 Cookie（推荐）会自动从 Meta 账户中心同步真实邮箱并保持账户中心已登录。"],
               ["推荐使用插件导出：", "在 Chrome 安装扩展 Get cookies.txt LOCALLY，点击 Export All Cookies（或在 muse.ai 与 accountscenter.meta.com 分别复制后上下拼接），获得 Netscape cookies.txt 或 JSON 数组。"],
-              ["导入入口与自动域名过滤：", "点击「+ 新增」在「导入 Cookie（可选）」粘贴并点击「创建并打开」，或在已有账号的「账号设置（编辑图标）」中覆盖导入。叠号会自动过滤，仅写入当前服务允许的域名，绝不混入无关站点 Cookie。"],
+              ["导入入口与自动域名过滤：", "点击「+ 新增」在「导入 Cookie（可选）」粘贴并点击「创建并打开」，或在已有账号的「账号设置（编辑图标）」中覆盖导入。灵枢会自动过滤，仅写入当前服务允许的域名，绝不混入无关站点 Cookie。"],
             ],
             images: [
               { src: "./assets/guide/desktop-cookie-import.png", caption: "图 1-2：新增账号弹窗 — 直接粘贴 Netscape cookies.txt 或 JSON Cookie 一键进入已登录状态" },
@@ -123,7 +123,7 @@ npx -y @playwright/mcp@latest`;
         title: "Chapter 1 · Account Isolation, Login & Preferences",
         subtitle: "First-run setup, OS-native containers, ChatGPT Dot / Xiaodou protocols, Cookie import & settings",
         overview:
-          "Diehao assigns every account its own OS-native storage container (UUID WKWebsiteDataStore on macOS/iOS, isolated WebView2 folders on Windows, MULTI_PROFILE on Android) so cookies and sessions never collide.",
+          "Nexus assigns every account its own OS-native storage container (UUID WKWebsiteDataStore on macOS/iOS, isolated WebView2 folders on Windows, MULTI_PROFILE on Android) so cookies and sessions never collide.",
         tags: ["Muse · Meta", "Hark", "Cue · Manus", "Xiaodou", "ChatGPT · Dot", "Instinct", "Grok Bot", "Custom Sites"],
         sections: [
           {
@@ -131,9 +131,9 @@ npx -y @playwright/mcp@latest`;
             num: "1.1",
             title: "Installation, Isolated Accounts & Live Quota Dashboard",
             subtitle: "Three-pane workspace, custom provider ordering, and protocol ↔ WebView switching",
-            summary: "Launch Diehao to access the three-pane workspace: provider sidebar, isolated account/group list with live quotas, and the active conversation or web view.",
+            summary: "Launch Nexus to access the three-pane workspace: provider sidebar, isolated account/group list with live quotas, and the active conversation or web view.",
             bullets: [
-              ["macOS First-Run Note:", "Drag Diehao.app into /Applications before opening. If Gatekeeper flags the unnotarized build, run the xattr command below."],
+              ["macOS First-Run Note:", "Drag Nexus.app into /Applications before opening. If Gatekeeper flags the unnotarized build, run the xattr command below."],
               ["Add Isolated Accounts:", "Select any provider (Muse, Hark, Cue, Instinct, Grok Bot, etc.) and click + Add to launch a clean login container."],
               ["Lightweight Chat ↔ WebView:", "Protocol accounts default to fast lightweight messaging; switch to the embedded WebView anytime you need full web UI."],
               ["Quota Failover & Sorting:", "View live remaining quotas per row with automatic failover on exhaustion, and reorder providers freely."],
@@ -313,7 +313,7 @@ npx -y @playwright/mcp@latest`;
         title: "第三章 · 四端代理池、动态换 IP 与 Clash Verge 分流",
         subtitle: "桌面与 iOS / Android 全端内置原生 sing-box，实现单账号独立出口 IP、二级链式代理与一键换 IP",
         overview:
-          "无论在 macOS、Windows 还是 iOS、Android，叠号均内置原生 sing-box 引擎。你可以直接导入机场订阅测速绑定、使用 Resin 模板动态轮换 IP、开启全局前置二级中转，或配合 Clash Verge 多端口精细分流。",
+          "无论在 macOS、Windows 还是 iOS、Android，灵枢均内置原生 sing-box 引擎。你可以直接导入机场订阅测速绑定、使用 Resin 模板动态轮换 IP、开启全局前置二级中转，或配合 Clash Verge 多端口精细分流。",
         tags: ["四端内置 sing-box", "Clash / Base64 订阅", "HTTP / HTTPS / SOCKS5", "IPv6 开关", "Resin 动态换 IP", "二级链式代理", "绕过系统 TUN"],
         sections: [
           {
@@ -352,12 +352,12 @@ npx -y @playwright/mcp@latest`;
             id: "proxy-clash",
             num: "3.3",
             title: "Clash Verge 多端口扩展脚本与单账号绑定实操（桌面端）",
-            subtitle: "三步完成脚本写入、策略组逐号选节点与叠号端口绑定「测速查IP」",
+            subtitle: "三步完成脚本写入、策略组逐号选节点与灵枢端口绑定「测速查IP」",
             summary: "若桌面端习惯在 Clash Verge 中可视化管理每个账号的专属线路，可通过全局扩展脚本一次映射多个本地 HTTP 端口。",
             bullets: [
               ["第 1 步 · 写入全局扩展脚本：", "打开 Clash Verge → 左侧「订阅」→ 找到「全局扩展脚本」右键「编辑文件」，粘贴下方 JS 脚本保存并启用（默认生成 17891–17895 共 5 个出口，可按需修改 count 与 startPort）。"],
               ["第 2 步 · 为每个账号组选择不同节点：", "进入 Clash Verge 左侧「代理」页，找到新出现的「账号1出口」「账号2出口」……策略组，分别为各组选择不同地区节点。"],
-              ["第 3 步 · 在叠号绑定并测速查 IP：", "打开叠号各账号的「账号设置」，在「独立代理（HTTP / HTTPS / SOCKS5）」依次填入 http://127.0.0.1:17891 ～ 17895，点击「测速查IP」确认每个账号出口 IP 互不相同，还可搭配「自定义时区」。"],
+              ["第 3 步 · 在灵枢绑定并测速查 IP：", "打开灵枢各账号的「账号设置」，在「独立代理（HTTP / HTTPS / SOCKS5）」依次填入 http://127.0.0.1:17891 ～ 17895，点击「测速查IP」确认每个账号出口 IP 互不相同，还可搭配「自定义时区」。"],
             ],
             code: {
               label: "Clash Verge 全局扩展脚本（JS）",
@@ -416,7 +416,7 @@ npx -y @playwright/mcp@latest`;
             num: "3.3",
             title: "Clash Verge Multi-Port Script & Per-Account Binding",
             subtitle: "Map multiple local HTTP ports and verify each account's exit IP",
-            summary: "Expose 17891–17895 in Clash Verge and bind each port to a distinct Diehao account.",
+            summary: "Expose 17891–17895 in Clash Verge and bind each port to a distinct Nexus account.",
             bullets: [
               ["Step 1 · Script:", "In Clash Verge → Profiles → right-click Global Extend Script → Edit File and paste the script below."],
               ["Step 2 · Pick Nodes:", "Under Proxies, pick a distinct node for each generated account group."],
@@ -570,7 +570,7 @@ npx -y @playwright/mcp@latest`;
         title: "第五章 · 内置大脑、本地/远程控电脑与双向 MCP 桥接",
         subtitle: "6 大模型预设、无大脑直驱 10 项桌面工具、手机端到端远程控电脑、Local MCP Server 与外部 MCP 接入",
         overview:
-          "叠号内置完整的智能体执行底座：点击桌面左侧栏「内置大脑」（手机端「我的 → 本机内置大脑」），即可一站式管理大模型大脑、电脑操控权限审批、跨设备远程控制以及双向 MCP 桥接。",
+          "灵枢内置完整的智能体执行底座：点击桌面左侧栏「内置大脑」（手机端「我的 → 本机内置大脑」），即可一站式管理大模型大脑、电脑操控权限审批、跨设备远程控制以及双向 MCP 桥接。",
         tags: ["6 大模型预设", "Vision 视觉识图", "10 项桌面工具", "无大脑直驱", "E2EE 远程控电脑", "Local HTTP MCP", "Stdio / HTTP MCP"],
         sections: [
           {
@@ -590,7 +590,7 @@ npx -y @playwright/mcp@latest`;
             num: "5.2",
             title: "本地与跨设备远程电脑操控（Computer Use）",
             subtitle: "10 项原生桌面工具、3 级审批策略、前台黑名单、macOS 权限检测与全局一键急停",
-            summary: "切换到「内置大脑 → 电脑控制」，勾选「允许叠号中的 AI 助手控制当前电脑」，不仅内置大脑可用，Muse / Hark / Cue 等协议与网页助手也可直接调用桌面工具。",
+            summary: "切换到「内置大脑 → 电脑控制」，勾选「允许灵枢中的 AI 助手控制当前电脑」，不仅内置大脑可用，Muse / Hark / Cue 等协议与网页助手也可直接调用桌面工具。",
             bullets: [
               ["10 项原生桌面工具：", "desktop_ui_tree（读取 UI 树）、desktop_screenshot（截屏）、desktop_mouse（鼠标点击/拖拽/滚轮）、desktop_keyboard（键入与快捷键）、desktop_clipboard（剪贴板）、desktop_open（启动应用/网址）、desktop_file（文件读写）、desktop_shell（终端命令）、desktop_browser（浏览器控制）、desktop_send_file（把电脑上的文件直接回传到当前对话）。"],
               ["3 种安全审批策略：", "支持「键鼠自动 · Shell/写文件审批（推荐）」「每步操作前都确认」「全部自动执行（仅黑名单拦截）」，可配置前台应用安全黑名单（如密码管理器、支付窗口）与单次最大轮次（0 为不限）。"],
@@ -676,7 +676,7 @@ npx -y @playwright/mcp@latest`;
         title: "第六章 · 浏览器伴侣扩展、外部消息通道与全局笔记本",
         subtitle: "Chrome / Edge 侧栏多号问答与网页自动化、微信 iLink / QQ 机器人远程召唤、AI 可读写 Markdown 笔记本",
         overview:
-          "把叠号的能力延伸到浏览器与常用即时通讯软件中，并把每次高价值对话沉淀到可检索、可共享的 Markdown 全局笔记本。",
+          "把灵枢的能力延伸到浏览器与常用即时通讯软件中，并把每次高价值对话沉淀到可检索、可共享的 Markdown 全局笔记本。",
         tags: ["Chrome / Edge 扩展", "自动热更新", "网页自动化", "微信 iLink", "QQ 机器人", "AI 全局笔记本"],
         sections: [
           {
@@ -684,12 +684,12 @@ npx -y @playwright/mcp@latest`;
             num: "6.1",
             title: "安装与使用 Chrome / Edge 浏览器伴侣扩展（桌面端）",
             subtitle: "本机 127.0.0.1 配对桥接、侧栏多号问答、网页分步自动化与空闲热更新",
-            summary: "在桌面端「设置 → 扩展与通道」开启本地桥接后，即可在 Chrome 或 Edge 任意网页侧栏随时调用叠号账号。",
+            summary: "在桌面端「设置 → 扩展与通道」开启本地桥接后，即可在 Chrome 或 Edge 任意网页侧栏随时调用灵枢账号。",
             bullets: [
               ["第 1 步 · 启动桥接服务：", "打开桌面端「设置 → 扩展与通道」，点击「应用并启用」生成本地端口与配对密钥并启动 127.0.0.1 桥接服务。"],
               ["第 2 步 · 准备并加载扩展目录：", "点击「一键准备扩展目录」自动定位并选中 browser-extension 文件夹（也可从 GitHub Release 下载 ZIP 解压）；在 Chrome / Edge 打开 chrome://extensions，开启右上角「开发者模式」，将文件夹拖入扩展页即可加载。"],
-              ["第 3 步 · 配对与侧栏问答：", "点击扩展图标打开侧边栏，填入桌面端显示的本地端口与配对密钥；可任选可用叠号账号直接提问、附带当前网页正文或截图，并将结果一键存入全局笔记本。"],
-              ["网页自动化与自动热更新：", "在侧栏输入目标即可让选定账号分步操作当前标签页（涉及密码输入、付款、删除等高危操作会先弹出人工确认）；叠号升级后扩展会在空闲时自动热更新重载，免重新安装。"],
+              ["第 3 步 · 配对与侧栏问答：", "点击扩展图标打开侧边栏，填入桌面端显示的本地端口与配对密钥；可任选可用灵枢账号直接提问、附带当前网页正文或截图，并将结果一键存入全局笔记本。"],
+              ["网页自动化与自动热更新：", "在侧栏输入目标即可让选定账号分步操作当前标签页（涉及密码输入、付款、删除等高危操作会先弹出人工确认）；灵枢升级后扩展会在空闲时自动热更新重载，免重新安装。"],
             ],
             code: {
               label: "Chrome / Edge 扩展管理页地址",
@@ -700,7 +700,7 @@ npx -y @playwright/mcp@latest`;
             id: "eco-channels",
             num: "6.2",
             title: "外部消息通道：微信 iLink 与 QQ 机器人",
-            subtitle: "出门在外无需打开电脑客户端，直接通过微信或 QQ 驱动叠号单聊与多 AI 群聊",
+            subtitle: "出门在外无需打开电脑客户端，直接通过微信或 QQ 驱动灵枢单聊与多 AI 群聊",
             summary: "同样在桌面端「设置 → 扩展与通道」中管理外部消息通道，随时随地远程发号施令。",
             bullets: [
               ["微信 iLink 扫码接入：", "点击「+ 添加微信 iLink」，勾选要绑定的目标（任意单聊账号或已建多 AI 群聊）与回复模式（智能汇总 / 全部成员回复），使用微信扫码完成绑定即可直接对话。"],
@@ -726,7 +726,7 @@ npx -y @playwright/mcp@latest`;
         title: "Chapter 6 · Browser Companion, IM Channels & Notebook",
         subtitle: "Chrome/Edge sidebar Q&A & page automation, WeChat iLink / QQ Bot remote chat & Markdown memory",
         overview:
-          "Extend Diehao into your browser sidebar and IM apps while capturing long-term knowledge inside an AI-accessible Markdown notebook.",
+          "Extend Nexus into your browser sidebar and IM apps while capturing long-term knowledge inside an AI-accessible Markdown notebook.",
         tags: ["Chrome / Edge Extension", "Auto Hot-Update", "Web Automation", "WeChat iLink", "QQ Bot", "AI Global Notebook"],
         sections: [
           {
@@ -734,11 +734,11 @@ npx -y @playwright/mcp@latest`;
             num: "6.1",
             title: "Chrome / Edge Browser Companion Extension",
             subtitle: "127.0.0.1 pairing, sidebar Q&A, step-by-step web automation & auto hot-updates",
-            summary: "Enable the local bridge in Desktop Settings → Extensions & Channels to use any Diehao account directly in your browser sidebar.",
+            summary: "Enable the local bridge in Desktop Settings → Extensions & Channels to use any Nexus account directly in your browser sidebar.",
             bullets: [
               ["Step 1 · Enable Bridge:", "Click Apply & Enable to generate a local port and pairing key on 127.0.0.1."],
               ["Step 2 · Load Unpacked:", "Click Prepare Extension Folder, open chrome://extensions with Developer Mode on, and drag browser-extension onto the page."],
-              ["Step 3 · Sidebar Q&A & Automation:", "Enter the port and key to ask any account with page content/screenshots, save replies to Notebook, or run step-by-step page automation (passwords, payments, and deletions require confirmation). Hot-updates automatically when Diehao upgrades."],
+              ["Step 3 · Sidebar Q&A & Automation:", "Enter the port and key to ask any account with page content/screenshots, save replies to Notebook, or run step-by-step page automation (passwords, payments, and deletions require confirmation). Hot-updates automatically when Nexus upgrades."],
             ],
             code: { label: "Browser Extensions URL", text: "chrome://extensions" },
           },
@@ -773,7 +773,7 @@ npx -y @playwright/mcp@latest`;
   const I18N = {
     zh: {
       skip: "跳到主要内容",
-      brand: "叠号",
+      brand: "灵枢",
       guide_badge: "图文教程",
       nav_home: "返回首页",
       nav_c1: "账号与登录",
@@ -783,7 +783,7 @@ npx -y @playwright/mcp@latest`;
       nav_c5: "大脑与控电脑",
       nav_c6: "扩展与通道",
       nav_download_btn: "下载安装包",
-      doc_kicker: "叠号 v0.7.0 完整使用手册 · 实机图文指引",
+      doc_kicker: "灵枢 v0.7.0 完整使用手册 · 实机图文指引",
       back_home: "← 返回官网首页",
       doc_title: "功能介绍与完整图文使用教程",
       doc_desc:
@@ -798,7 +798,7 @@ npx -y @playwright/mcp@latest`;
     },
     en: {
       skip: "Skip to content",
-      brand: "Diehao",
+      brand: "Nexus",
       guide_badge: "Visual Guide",
       nav_home: "Home",
       nav_c1: "Accounts",
@@ -808,7 +808,7 @@ npx -y @playwright/mcp@latest`;
       nav_c5: "Brain & MCP",
       nav_c6: "Ecosystem",
       nav_download_btn: "Download",
-      doc_kicker: "Diehao v0.7.0 Complete Handbook · Illustrated Walkthrough",
+      doc_kicker: "Nexus v0.7.0 Complete Handbook · Illustrated Walkthrough",
       back_home: "← Back to Home",
       doc_title: "Complete Features & Illustrated Guide",
       doc_desc:
@@ -1149,8 +1149,8 @@ npx -y @playwright/mcp@latest`;
     document.documentElement.lang = currentLang === "en" ? "en" : "zh-CN";
     document.title =
       currentLang === "en"
-        ? "Complete Features & Illustrated Guide · Diehao"
-        : "功能介绍与图文使用教程 · 叠号";
+        ? "Complete Features & Illustrated Guide · Nexus"
+        : "功能介绍与图文使用教程 · 灵枢";
 
     const dict = I18N[currentLang];
     document.querySelectorAll("[data-i18n]").forEach((el) => {

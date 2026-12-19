@@ -1338,7 +1338,7 @@ mod tests {
     let variants = vec![
       SyncEventPayload::RemoteHostPresence {
         device_id: "dev-mac-1".to_string(),
-        device_name: "Diehao macOS".to_string(),
+        device_name: "Nexus macOS".to_string(),
         platform: "macos".to_string(),
         remote_control_enabled: true,
         hosted_agent_ids: vec!["agent-1".to_string()],
@@ -1412,7 +1412,7 @@ mod tests {
   fn device_name_has_no_diehao_prefix_and_hw_id_is_stable() {
     let name = default_device_name();
     assert!(!name.trim().is_empty());
-    assert!(!name.starts_with("Diehao "));
+    assert!(!name.starts_with("Nexus "));
     if let Some(id1) = stable_hardware_device_id() {
       let id2 = stable_hardware_device_id().expect("second call returns id");
       assert_eq!(id1, id2);

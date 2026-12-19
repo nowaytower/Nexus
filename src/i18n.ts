@@ -16,7 +16,7 @@ function loadLanguage(): AppLanguage {
 
 let language = loadLanguage();
 document.documentElement.lang = language;
-document.title = language === "en" ? "Diehao · AI Account Manager" : "叠号";
+document.title = language === "en" ? "Nexus · AI Account Manager" : "灵枢";
 
 export function getLanguage(): AppLanguage {
   return language;
@@ -25,7 +25,7 @@ export function getLanguage(): AppLanguage {
 export function setLanguage(next: AppLanguage): void {
   language = next;
   document.documentElement.lang = next;
-  document.title = next === "en" ? "Diehao · AI Account Manager" : "叠号";
+  document.title = next === "en" ? "Nexus · AI Account Manager" : "灵枢";
   try {
     localStorage.setItem(LANGUAGE_STORAGE_KEY, next);
   } catch {
@@ -373,16 +373,9 @@ const BACKEND_EXACT_EN: Readonly<Record<string, string>> = {
   "读取账号 Cookie 超时": "Timed out while reading account cookies",
   "请至少开启「系统弹窗通知」或「提示音」中的一项": "Enable at least one of Desktop Popup Notification or Sound Alert",
   "拉取订阅超时，请检查网络连接或代理设置": "Subscription fetch timed out. Check your network connection or proxy settings.",
-  "一键收集并上报脱敏日志": "One-click Sanitized Diagnostic Report",
-  "遇到闪退、掉线或报错时可手动收集运行日志；已自动剥离 Cookie、Token、密钥、邮箱、手机号与本机用户名，决不会自动上传。": "Collect runtime logs manually when errors or crashes happen. Automatically redacts cookies, tokens, secrets, emails, phone numbers, and local usernames. Never auto-uploaded.",
-  "补充遇到的问题简述（选填，例如：macOS 切号闪退 / 群聊报 TLS 错误）": "Brief description (optional, e.g. crash on switch / group TLS error)",
   "预览脱敏日志": "Preview Logs",
-  "一键上报日志": "Upload Report",
   "导出本地日志": "Export Local File",
   "生成中...": "Collecting...",
-  "工单号：": "Ticket ID: ",
-  "复制工单号": "Copy Ticket ID",
-  "已复制工单号": "Ticket ID copied",
   "环境摘要（已脱敏）": "Environment Summary (Sanitized)",
   "脱敏日志预览（{0} 行 · {1} KB）": "Sanitized Log Preview ({0} lines · {1} KB)",
   "Shell 与文件读写也加入全局串行队列（防止多成员并发跑命令抢资源）": "Also serialize Shell & File tools in global queue (prevents concurrent resource contention)",

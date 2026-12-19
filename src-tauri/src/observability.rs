@@ -647,59 +647,6 @@ pub fn os_info_label() -> String {
   format!("{} / {}", normalized_platform_name(), std::env::consts::ARCH)
 }
 
-pub async fn submit_diagnostic_report_to_server(
-  base_url: &str,
-  access_token: Option<&str>,
-  summary: &str,
-  meta: &Value,
-  logs: &str,
-) -> Result<String, String> {
-  let clean_base = base_url.trim().trim_end_matches('/');
-  let url = format!("{clean_base}/v1/diagnostics/report");
-
-  let client = crate::platform::new_reqwest_client_builder_with_alpn(true)
-    .timeout(Duration::from_secs(15))
-    .build()
-    .map_err(|e| format!("创建日志上报 HTTP 客户端失败: {e}"))?;
-
-  let clean_summary = sanitize_diagnostic_text(summary);
-  let clean_logs = sanitize_diagnostic_text(logs);
-  let mut req = client.post(&url).json(&json!({
-    "installId": get_install_id(),
-    "platform": normalized_platform_name(),
-    "appVersion": env!("CARGO_PKG_VERSION"),
-    "osInfo": os_info_label(),
-    "summary": clean_summary.chars().take(500).collect::<String>(),
-    "meta": meta,
-    "logs": clean_logs,
-  }));
-  if let Some(tok) = access_token.map(str::trim).filter(|s| !s.is_empty()) {
-    req = req.bearer_auth(tok);
-  }
-
-  let resp = req.send().await.map_err(|e| format!("日志上报网络失败: {e}"))?;
-  let status = resp.status();
-  let body_text = resp.text().await.unwrap_or_default();
-  if !status.is_success() {
-    let msg = serde_json::from_str::<Value>(&body_text)
-      .ok()
-      .and_then(|v| v.get("message").and_then(|m| m.as_str()).map(ToString::to_string))
-      .unwrap_or_else(|| format!("HTTP {}", status.as_u16()));
-    return Err(format!("日志上报失败: {msg}"));
-  }
-
-  let parsed: Value = serde_json::from_str(&body_text)
-    .map_err(|_| "日志上报响应格式异常".to_string())?;
-  let report_id = parsed
-    .get("reportId")
-    .and_then(|v| v.as_str())
-    .map(str::trim)
-    .filter(|s| !s.is_empty())
-    .ok_or_else(|| "服务端未返回工单号".to_string())?
-    .to_string();
-  Ok(report_id)
-}
-
 #[cfg(test)]
 mod tests {
   use super::*;

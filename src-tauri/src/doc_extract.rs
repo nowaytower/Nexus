@@ -774,7 +774,7 @@ mod tests {
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
   <sheetData>
     <row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c></row>
-    <row r="2"><c r="A2" t="inlineStr"><is><t>叠号</t></is></c><c r="B2"><v>42</v></c></row>
+    <row r="2"><c r="A2" t="inlineStr"><is><t>灵枢</t></is></c><c r="B2"><v>42</v></c></row>
   </sheetData>
 </worksheet>"#;
     let bytes = build_zip_bytes(&[
@@ -796,7 +796,7 @@ mod tests {
     let extracted = extract_attachment_text(&att).expect("extract xlsx");
     assert!(extracted.contains("### Sheet: 销售表"));
     assert!(extracted.contains("| 产品 | 销量 |"));
-    assert!(extracted.contains("| 叠号 | 42 |"));
+    assert!(extracted.contains("| 灵枢 | 42 |"));
   }
 
   #[test]

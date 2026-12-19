@@ -39,7 +39,7 @@ use tokio::sync::Mutex;
 use url::Url;
 use uuid::Uuid;
 
-pub const APP_TITLE: &str = "叠号";
+pub const APP_TITLE: &str = "灵枢";
 const MAX_GROUP_MEMBERS: usize = 30;
 const BROWSER_LOGIN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(600);
 const REVIEW_INLINE_CHAR_LIMIT: usize = 1200;
@@ -2153,11 +2153,11 @@ impl SessionManager {
         "Enable system notifications or a notification sound.",
       ).to_string());
     }
-    let title = self.notification_text("叠号 · 通知测试", "叠号 · Test notification");
+    let title = self.notification_text("灵枢 · 通知测试", "灵枢 · Test notification");
     let body = self.notification_text("AI 回复通知已启用", "AI reply notifications are enabled.");
     let permission_error = self.notification_text(
-      "系统通知权限未授予，请在系统设置中允许「叠号」发送通知",
-      "Allow notifications for 叠号 in your system settings.",
+      "系统通知权限未授予，请在系统设置中允许「灵枢」发送通知",
+      "Allow notifications for 灵枢 in your system settings.",
     );
     let send_error = self.notification_text("发送测试通知失败", "Failed to send test notification");
     let task_error = self.notification_text("通知任务异常", "Notification task failed");
@@ -4039,7 +4039,7 @@ impl SessionManager {
     let (logs, log_lines) = crate::observability::read_sanitized_logs(256 * 1024);
     let meta_pretty = serde_json::to_string_pretty(&meta).unwrap_or_else(|_| "{}".to_string());
     let bundle = format!(
-      "=== Diehao Diagnostic Bundle ===\nGeneratedAtMs: {}\nSummary: {}\n\n--- Environment Meta (Sanitized) ---\n{}\n\n--- Logs (Sanitized) ---\n{}\n",
+      "=== Nexus Diagnostic Bundle ===\nGeneratedAtMs: {}\nSummary: {}\n\n--- Environment Meta (Sanitized) ---\n{}\n\n--- Logs (Sanitized) ---\n{}\n",
       now_ms(),
       if clean_summary.is_empty() { "(none)" } else { &clean_summary },
       meta_pretty,
@@ -4074,35 +4074,6 @@ impl SessionManager {
     })
   }
 
-  pub async fn submit_diagnostic_report(
-    &self,
-    _app: &AppHandle,
-    summary: Option<String>,
-  ) -> Result<crate::observability::DiagnosticSubmitResult, String> {
-    let (meta, official_url, official_token, _) = self.build_diagnostic_meta_and_auth().await;
-    let Some(base_url) = official_url else {
-      return Err("当前安装包未配置官方日志接收服务，请改用「导出本地日志」发给开发者".to_string());
-    };
-    let clean_summary = summary.as_deref().unwrap_or("").trim();
-    let (logs, log_lines) = crate::observability::read_sanitized_logs(256 * 1024);
-    let byte_size = logs.len();
-    let report_id = crate::observability::submit_diagnostic_report_to_server(
-      &base_url,
-      official_token.as_deref(),
-      clean_summary,
-      &meta,
-      &logs,
-    )
-    .await?;
-    Ok(crate::observability::DiagnosticSubmitResult {
-      report_id: Some(report_id.clone()),
-      uploaded: true,
-      saved_local_path: None,
-      log_lines,
-      byte_size,
-      message: format!("脱敏日志已上报，工单号：{report_id}"),
-    })
-  }
 }
 
 #[cfg(desktop)]

@@ -92,7 +92,7 @@ if (fs.existsSync(changelogPath)) {
   }
 }
 // 2) 没有对应 CHANGELOG 段落时使用中文通用说明（不输出英文 commit 标题）
-if (!notes) notes = `叠号 ${tag} 发布，详细变更请查看仓库 CHANGELOG.md 与提交记录。`;
+if (!notes) notes = `灵枢 ${tag} 发布，详细变更请查看仓库 CHANGELOG.md 与提交记录。`;
 const platforms = {};
 const add = (key, name, extra = {}) => {
   if (!assets[name]) return;

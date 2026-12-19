@@ -1,4 +1,4 @@
-# 叠号自建同步服务：Cloudflare Workers 手动部署教程
+# 灵枢自建同步服务：Cloudflare Workers 手动部署教程
 
 > 不使用「Deploy to Cloudflare」一键部署按钮，全部用 `wrangler` 命令行手动部署，便于自定义 Worker 名称、自定义域名、注册模式和后续升级。同步内容在客户端完成端到端加密，Worker 只保存密文。
 
@@ -131,9 +131,9 @@ npx wrangler dev      # 本地模拟 Worker + Durable Object
 npm test              # 运行 sync-hub 单元测试
 ```
 
-## 6. 在叠号客户端里连接
+## 6. 在灵枢客户端里连接
 
-1. 打开叠号 → 设置 → **多端加密同步** → 切到 **「自建同步服务」**。
+1. 打开灵枢 → 设置 → **多端加密同步** → 切到 **「自建同步服务」**。
 2. 填入服务地址：`https://你的-address`（必须 `https://`，不要填 `/v1` 等路径；程序会自动拼接 `/v1/auth/*`、`/v1/snapshot`、`/v1/events`、`/v1/ws`）。
 3. 填写用户名（3~64 位小写字母/数字/`. _ @ -`）和密码（6~256 位）：
    - 第一台设备点 **注册**（若设置了邀请码需填 `INVITE_CODE`）；
@@ -157,7 +157,7 @@ npm test              # 运行 sync-hub 单元测试
 
 1. 把本仓库的 `sync-server-cf/` 推到你的 GitHub 仓库（本仓库已包含）。
 2. 登录 Cloudflare Dashboard → **Workers & Pages** → **Create** → **Workers** → **Import a repository / Connect to Git**。
-3. 授权 GitHub 并选择仓库（如 `nowaytower/multi-agent-account-manager`）、分支 `main`。
+3. 授权 GitHub 并选择仓库（如 `nowaytower/Nexus`）、分支 `main`。
 4. 构建设置：
    - Root directory / 根目录：`sync-server-cf`
    - Build command（构建命令）：留空（或 `npm ci` 若有依赖；本项目无依赖）

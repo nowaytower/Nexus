@@ -68,7 +68,7 @@ jobs:
           $loc = @()
           foreach ($root in @("HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall","HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall","HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall")) {
             if (Test-Path $root) {
-              Get-ChildItem $root | ForEach-Object { Get-ItemProperty $_.PSPath } | Where-Object { $_.DisplayName -like "*叠号*" -or $_.DisplayName -like "*account*manager*" } | ForEach-Object {
+              Get-ChildItem $root | ForEach-Object { Get-ItemProperty $_.PSPath } | Where-Object { $_.DisplayName -like "*灵枢*" -or $_.DisplayName -like "*account*manager*" } | ForEach-Object {
                 "REG: $($_.DisplayName) | $($_.InstallLocation) | $($_.DisplayIcon)" | Write-Output
                 if ($_.InstallLocation) { $loc += $_.InstallLocation }
               }

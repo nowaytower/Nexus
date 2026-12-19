@@ -176,7 +176,6 @@
     "allow-get-desktop-queue-status",
     "allow-record-client-diagnostic-log",
     "allow-build-diagnostic-preview",
-    "allow-export-diagnostic-bundle",
-    "allow-submit-diagnostic-report"
+    "allow-export-diagnostic-bundle"
   ]
 }

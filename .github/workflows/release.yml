@@ -179,7 +179,7 @@ jobs:
           foreach ($f in $exes) { Copy-Item $f.FullName (Join-Path $stage $f.Name) -Force }
           Set-Content -Path (Join-Path $stage "portable.txt") -Value "" -NoNewline -Encoding ASCII
           $readme = @"
-          叠号 Windows 绿色便携版（v0.9.6）
+          灵枢 Windows 绿色便携版（v0.9.6）
           1. 解压整个文件夹后运行 multi-agent-account-manager.exe。
           2. 数据默认保存在本目录 DiehaoData\ 下。
           3. 想继续使用旧版 %APPDATA%\com.ldjx.accountmanager\ 数据：关闭旧版后把该目录内容复制到本目录 DiehaoData\；
@@ -293,7 +293,7 @@ jobs:
           for key in ("app_name", "main_activity_title"):
               txt = re.sub(
                   rf'(<string name="{key}">)[^<]*(</string>)',
-                  r'\1Diehao\2',
+                  r'\1Nexus\2',
                   txt,
               )
           en_strings.write_text(txt, encoding="utf-8")
@@ -303,7 +303,7 @@ jobs:
           for key in ("app_name", "main_activity_title"):
               zh_txt = re.sub(
                   rf'(<string name="{key}">)[^<]*(</string>)',
-                  r'\1叠号\2',
+                  r'\1灵枢\2',
                   zh_txt,
               )
           (zh_dir / "strings.xml").write_text(zh_txt, encoding="utf-8")
@@ -394,7 +394,7 @@ jobs:
             keytool -genkeypair -v -keystore "$keystore" -alias "$ANDROID_KEY_ALIAS" \
               -keyalg RSA -keysize 2048 -validity 10000 \
               -storepass "$ANDROID_KEYSTORE_PASSWORD" -keypass "$ANDROID_KEY_PASSWORD" \
-              -dname "CN=Diehao Community, OU=Community, O=Diehao, L=Local, ST=Local, C=CN"
+              -dname "CN=Diehao Community, OU=Community, O=Nexus, L=Local, ST=Local, C=CN"
             echo "ANDROID_KEY_ALIAS=$ANDROID_KEY_ALIAS" >> "$GITHUB_ENV"
             echo "ANDROID_KEYSTORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
             echo "ANDROID_KEY_PASSWORD=$ANDROID_KEY_PASSWORD" >> "$GITHUB_ENV"
@@ -479,7 +479,7 @@ jobs:
           if [ "${#files[@]}" -eq 0 ]; then echo "No release files" >&2; exit 1; fi
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             gh release upload "$RELEASE_TAG" "${files[@]}" --clobber
-            gh release edit "$RELEASE_TAG" --title "叠号 $RELEASE_TAG" --notes-file "$pub_dir/release-notes.txt"
+            gh release edit "$RELEASE_TAG" --title "灵枢 $RELEASE_TAG" --notes-file "$pub_dir/release-notes.txt"
           else
             extra_args=()
             if [ "${{ github.ref_type }}" != "tag" ]; then
@@ -487,6 +487,6 @@ jobs:
             fi
             gh release create "$RELEASE_TAG" "${files[@]}" \
               "${extra_args[@]}" \
-              --title "叠号 $RELEASE_TAG" \
+              --title "灵枢 $RELEASE_TAG" \
               --notes-file "$pub_dir/release-notes.txt"
           fi

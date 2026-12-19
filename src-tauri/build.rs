@@ -169,7 +169,6 @@ const APP_COMMANDS: &[&str] = &[
   "record_client_diagnostic_log",
   "build_diagnostic_preview",
   "export_diagnostic_bundle",
-  "submit_diagnostic_report",
 ];
 
 fn inject_local_build_env() {

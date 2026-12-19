@@ -503,7 +503,7 @@ impl Database {
         (copy, index)
       }
       SCHEMA => Reader::load(&transaction, false)?,
-      _ => return Err("数据库版本不兼容，请使用更新版本的叠号".into()),
+      _ => return Err("数据库版本不兼容，请使用更新版本的灵枢".into()),
     };
     transaction.commit()?;
     connection.execute_batch("PRAGMA journal_mode=WAL;")?;

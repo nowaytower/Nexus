@@ -229,7 +229,7 @@ async fn login_dedups_same_device_id_and_stale_offline_same_platform() {
       "username": "alice",
       "password": "secret123",
       "deviceId": "dev-mac-fixed-1",
-      "deviceName": "Diehao macOS",
+      "deviceName": "Nexus macOS",
       "platform": "macos"
     }))
     .send()
@@ -247,7 +247,7 @@ async fn login_dedups_same_device_id_and_stale_offline_same_platform() {
       "username": "alice",
       "password": "secret123",
       "deviceId": "dev-mac-fixed-1",
-      "deviceName": "Diehao macOS",
+      "deviceName": "Nexus macOS",
       "platform": "macos"
     }))
     .send()
@@ -265,7 +265,7 @@ async fn login_dedups_same_device_id_and_stale_offline_same_platform() {
     .json(&json!({
       "username": "alice",
       "password": "secret123",
-      "deviceName": "Diehao Android",
+      "deviceName": "Nexus Android",
       "platform": "android"
     }))
     .send()
@@ -279,7 +279,7 @@ async fn login_dedups_same_device_id_and_stale_offline_same_platform() {
     .json(&json!({
       "username": "alice",
       "password": "secret123",
-      "deviceName": "Diehao Android",
+      "deviceName": "Nexus Android",
       "platform": "android"
     }))
     .send()

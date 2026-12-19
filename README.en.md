@@ -1,4 +1,4 @@
-# Diehao
+# Nexus
 
 [简体中文](README.md) | **English**
 
@@ -12,7 +12,7 @@ A Tauri 2 workbench for multi-account AI assistants and multi-agent group chats:
 
 ## Download
 
-From [GitHub Releases](https://github.com/nowaytower/multi-agent-account-manager/releases) (Windows / Android only):
+From [GitHub Releases](https://github.com/nowaytower/Nexus/releases) (Windows / Android only):
 
 | Platform | File | Notes |
 | --- | --- | --- |
@@ -51,12 +51,12 @@ Full guide: [`docs/sync-server-cf-deploy.md`](docs/sync-server-cf-deploy.md)
 <summary><b>👉 Click to expand: deploy entirely in the Cloudflare dashboard (Workers Builds + GitHub)</b></summary>
 
 1. Open [Cloudflare Dashboard](https://dash.cloudflare.com/) → **Workers & Pages** → **Create** → **Workers** → **Import a repository / Connect to Git**.
-2. Authorize GitHub, pick repo `nowaytower/multi-agent-account-manager`, branch `main`.
+2. Authorize GitHub, pick repo `nowaytower/Nexus`, branch `main`.
 3. Build settings: **Root directory** `sync-server-cf`; **Build command** empty; **Deploy command** `npx wrangler deploy`.
 4. Click **Save and Deploy**. Cloudflare runs `wrangler deploy` in the cloud using `sync-server-cf/wrangler.toml`, creating the SQLite Durable Object (`SyncHubDO`) and migrations automatically; you get `https://diehao-sync-server.<subdomain>.workers.dev`.
 5. Visit `https://YOUR-URL/health`, expect `{"ok":true,...}`.
 6. Optional: edit `[vars]` in `wrangler.toml` (`ALLOW_REGISTER` defaults to `first_only`; `true` = open, `false` = closed) or add variables under Worker → **Settings → Variables and Secrets**. For invite code, add a **Secret** named `INVITE_CODE`. For a custom domain (recommended if `workers.dev` is blocked), **Settings → Domains & Routes → Add → Custom Domain**.
-7. In Diehao: **Settings → Multi-device Encrypted Sync → Self-hosted Sync**, enter `https://YOUR-URL` (https, no `/v1`), register on the first device, log in on others, enable WebSocket realtime sync and set an E2E passphrase (4+ chars).
+7. In Nexus: **Settings → Multi-device Encrypted Sync → Self-hosted Sync**, enter `https://YOUR-URL` (https, no `/v1`), register on the first device, log in on others, enable WebSocket realtime sync and set an E2E passphrase (4+ chars).
 8. Pushes to `main` redeploy automatically (or Retry in Deployments).
 
 > Pasting `sync-server-cf/src/index.js` into the dashboard editor can fail when the dashboard cannot create the `new_sqlite_classes` migration / Durable Object binding; use Workers Builds above in that case.

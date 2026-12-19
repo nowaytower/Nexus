@@ -1,4 +1,4 @@
-# 叠号 · Diehao
+# 灵枢 · Nexus
 
 **简体中文** | [English](README.en.md)
 
@@ -12,7 +12,7 @@
 
 ## 下载与安装
 
-前往 [GitHub Releases](https://github.com/nowaytower/multi-agent-account-manager/releases) 下载（仅构建 Windows / Android）：
+前往 [GitHub Releases](https://github.com/nowaytower/Nexus/releases) 下载（仅构建 Windows / Android）：
 
 | 平台 | 文件 | 说明 |
 | --- | --- | --- |
@@ -53,7 +53,7 @@
 <summary><b>👉 点开查看：纯 Cloudflare 网页部署步骤（推荐 Workers Builds 连接 GitHub）</b></summary>
 
 1. 登录 [Cloudflare Dashboard](https://dash.cloudflare.com/) → **Workers & Pages** → **Create** → **Workers** → **Import a repository / Connect to Git**。
-2. 授权 GitHub，选择仓库 `nowaytower/multi-agent-account-manager`、分支 `main`。
+2. 授权 GitHub，选择仓库 `nowaytower/Nexus`、分支 `main`。
 3. 构建设置：
    - **Root directory / 根目录**：`sync-server-cf`
    - **Build command**：留空
@@ -64,7 +64,7 @@
    - 注册模式/大小限制：修改 `sync-server-cf/wrangler.toml` 的 `[vars]`（`ALLOW_REGISTER` 默认 `first_only`：首个账号注册后自动关闭注册；`true` 开放注册；`false` 禁止注册）后 push，或在 Worker → **Settings → Variables and Secrets** 添加。
    - 邀请码（`ALLOW_REGISTER="true"` 时）：**Settings → Variables and Secrets → Add → Secret**，名称 `INVITE_CODE`。
    - 自定义域名（推荐，国内访问 `workers.dev` 可能不通）：**Settings → Domains & Routes → Add → Custom Domain**，如 `sync.example.com`。
-7. 在叠号：**设置 → 多端加密同步 → 自建同步服务**，填 `https://你的地址`（必须 https，不要带 `/v1`），第一台设备点注册，其余设备用同一账号登录；勾选「开启 WebSocket 毫秒级实时推拉」并设置端到端加密口令（≥4 位）。
+7. 在灵枢：**设置 → 多端加密同步 → 自建同步服务**，填 `https://你的地址`（必须 https，不要带 `/v1`），第一台设备点注册，其余设备用同一账号登录；勾选「开启 WebSocket 毫秒级实时推拉」并设置端到端加密口令（≥4 位）。
 8. 以后推送代码到 `main` 会自动重新部署；也可在 Deployments 页手动 Retry。
 
 > 直接网页编辑器粘贴 `sync-server-cf/src/index.js` 也可以，但若 Dashboard 无法为该类创建 `new_sqlite_classes` 迁移/Durable Object 绑定会报错；遇到时请用上面的 Workers Builds 方式。首次注册后 `first_only` 会锁定注册。
