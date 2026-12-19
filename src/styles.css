@@ -18006,42 +18006,16 @@ html[data-platform="windows"] .desktop-shell.wx-desktop {
 .desktop-shell .appearance-swatch[data-appearance-accent="#475569"] { background: #475569 !important; }
 
 /* ==========================================================================
-   9. Windows 20px iPhone-Style Rounded Shell, Settings Card Overhaul
+   9. Windows Native DWM Shell Polish, Settings Card Overhaul
       & Full UI Typography / Alignment Unification
    ========================================================================== */
 
-/* 9.1 Windows 20px outer rounded corners + concentric 14px floating cards */
-html[data-platform="windows"] .desktop-shell.wx-desktop {
-  border-radius: 20px !important;
-  overflow: hidden !important;
-  border: 1px solid color-mix(in srgb, var(--maam-border-strong) 75%, transparent) !important;
-}
-
-html[data-platform="windows"][data-maximized="true"] .desktop-shell.wx-desktop {
-  border-radius: 0 !important;
-  border: 0 !important;
-}
-
+/* 9.1 Clean card rounding inside native Windows 11 DWM rounded frame (no outer double-border) */
 .desktop-shell.wx-desktop .glass-topbar,
 .desktop-shell.wx-desktop .wx-rail.lg-dock-rail,
 .desktop-shell.wx-desktop .wx-middle-col,
 .desktop-shell.wx-desktop .wx-stage {
-  border-radius: 14px !important;
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04) !important;
-}
-
-/* Keep left-list collapse/expand button centered cleanly in the 10px card gap */
-.desktop-shell.wx-desktop .wx-seam-toggle-btn {
-  top: 11px !important;
-  left: -8px !important;
-  width: 16px !important;
-  height: 28px !important;
-  display: inline-flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  padding: 0 !important;
-  border-radius: 999px !important;
-  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.09) !important;
+  border-radius: 12px !important;
 }
 
 /* 9.2 Topbar unified control heights, typography & vertical alignment */

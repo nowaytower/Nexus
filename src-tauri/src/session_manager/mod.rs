@@ -3845,21 +3845,7 @@ impl SessionManager {
               #[cfg(target_os = "macos")]
               platform::apply_macos_webview_bottom_corners(&acc_wv, 19.0);
               #[cfg(windows)]
-              {
-                let scale = app
-                  .get_window("main")
-                  .and_then(|w| w.scale_factor().ok())
-                  .unwrap_or(1.0);
-                let radius_px = (14.0 * scale).round() as i32;
-                platform::apply_windows_webview_rounded_corners(
-                  &acc_wv,
-                  rect.2,
-                  rect.3,
-                  radius_px,
-                  true,
-                );
-                platform::set_windows_webview_memory_usage_low(&acc_wv, false);
-              }
+              platform::set_windows_webview_memory_usage_low(&acc_wv, false);
               let _ = acc_wv.show();
             }
             platform::raise_desktop_webview_to_front(&acc_wv);
@@ -3914,21 +3900,7 @@ impl SessionManager {
             #[cfg(target_os = "macos")]
             platform::apply_macos_webview_bottom_corners(&wv, 14.0);
             #[cfg(windows)]
-            {
-              let scale = app
-                .get_window("main")
-                .and_then(|w| w.scale_factor().ok())
-                .unwrap_or(1.0);
-              let radius_px = (14.0 * scale).round() as i32;
-              platform::apply_windows_webview_rounded_corners(
-                &wv,
-                rect.2,
-                rect.3,
-                radius_px,
-                false,
-              );
-              platform::set_windows_webview_memory_usage_low(&wv, false);
-            }
+            platform::set_windows_webview_memory_usage_low(&wv, false);
             let _ = wv.show();
           }
           platform::raise_desktop_webview_to_front(&wv);

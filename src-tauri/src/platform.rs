@@ -1887,23 +1887,21 @@ pub fn configure_windows_main_window_anti_flicker(window: &tauri::Window) {
 }
 
 #[cfg(windows)]
-pub fn apply_windows_main_window_rounded_corners(window: &tauri::Window, radius_logical: f64) {
+pub fn apply_windows_main_window_rounded_corners(window: &tauri::Window, _radius_logical: f64) {
   let Ok(hwnd_raw) = window.hwnd() else {
     return;
   };
   let is_maximized = window.is_maximized().unwrap_or(false);
-  let Ok(size) = window.outer_size() else {
-    return;
-  };
-  let scale = window.scale_factor().unwrap_or(1.0);
 
+  // Use native Windows 11 DWM hardware-antialiased rounded corners only.
+  // Never call GDI SetWindowRgn on a top-level DWM window, as it disables DWM
+  // composition/shadow and causes Win95 classic caption/border glitches on drag/resize.
   unsafe {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::Graphics::Dwm::{
       DwmSetWindowAttribute, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DWMWCP_ROUND,
       DWM_WINDOW_CORNER_PREFERENCE,
     };
-    use windows::Win32::Graphics::Gdi::{CreateRoundRectRgn, DeleteObject, SetWindowRgn, HGDIOBJ};
 
     let hwnd = HWND(hwnd_raw.0);
     if hwnd.is_invalid() {
@@ -1921,73 +1919,7 @@ pub fn apply_windows_main_window_rounded_corners(window: &tauri::Window, radius_
       (&pref as *const DWM_WINDOW_CORNER_PREFERENCE).cast::<std::ffi::c_void>(),
       std::mem::size_of_val(&pref) as u32,
     );
-
-    if is_maximized || radius_logical <= 0.0 || size.width == 0 || size.height == 0 {
-      let _ = SetWindowRgn(hwnd, None, true);
-      return;
-    }
-
-    let radius_phys = (radius_logical * scale).round().max(0.0) as i32;
-    let diameter = radius_phys.saturating_mul(2);
-    let rgn = CreateRoundRectRgn(
-      0,
-      0,
-      size.width as i32 + 1,
-      size.height as i32 + 1,
-      diameter,
-      diameter,
-    );
-    if !rgn.is_invalid() {
-      if SetWindowRgn(hwnd, Some(rgn), true) == 0 {
-        let _ = DeleteObject(HGDIOBJ(rgn.0));
-      }
-    }
   }
-}
-
-#[cfg(windows)]
-pub fn apply_windows_webview_rounded_corners(
-  webview: &tauri::Webview,
-  width_phys: u32,
-  height_phys: u32,
-  radius_phys: i32,
-  bottom_only: bool,
-) {
-  let _ = webview.with_webview(move |platform_wv| unsafe {
-    use windows::Win32::Foundation::HWND;
-    use windows::Win32::Graphics::Gdi::{CreateRoundRectRgn, DeleteObject, SetWindowRgn, HGDIOBJ};
-
-    let mut hwnd = HWND::default();
-    if platform_wv.controller().ParentWindow(&mut hwnd).is_err() || hwnd.is_invalid() {
-      return;
-    }
-
-    if radius_phys <= 0 || width_phys == 0 || height_phys == 0 {
-      let _ = SetWindowRgn(hwnd, None, true);
-      return;
-    }
-
-    let r = radius_phys.min((width_phys as i32) / 2).min((height_phys as i32) / 2);
-    if r <= 0 {
-      let _ = SetWindowRgn(hwnd, None, true);
-      return;
-    }
-    let diameter = r.saturating_mul(2);
-    let y1 = if bottom_only { -r } else { 0 };
-    let rgn = CreateRoundRectRgn(
-      0,
-      y1,
-      width_phys as i32 + 1,
-      height_phys as i32 + 1,
-      diameter,
-      diameter,
-    );
-    if !rgn.is_invalid() {
-      if SetWindowRgn(hwnd, Some(rgn), true) == 0 {
-        let _ = DeleteObject(HGDIOBJ(rgn.0));
-      }
-    }
-  });
 }
 
 #[cfg(windows)]
