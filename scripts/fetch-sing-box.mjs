@@ -2,7 +2,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, sta
 import { execFileSync } from "node:child_process";
 import { join, resolve } from "node:path";
 
-const SING_BOX_VERSION = "1.12.24";
+const SING_BOX_VERSION = "1.14.10";
 const TARGET_ASSETS = {
   "aarch64-apple-darwin": {
     archive: `sing-box-${SING_BOX_VERSION}-darwin-arm64.tar.gz`,

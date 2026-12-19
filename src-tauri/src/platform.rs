@@ -1917,7 +1917,7 @@ pub fn apply_windows_main_window_rounded_corners(window: &tauri::Window, radius_
     let _ = DwmSetWindowAttribute(
       hwnd,
       DWMWA_WINDOW_CORNER_PREFERENCE,
-      (&pref as *const _).cast(),
+      (&pref as *const DWM_WINDOW_CORNER_PREFERENCE).cast::<std::ffi::c_void>(),
       std::mem::size_of_val(&pref) as u32,
     );
 

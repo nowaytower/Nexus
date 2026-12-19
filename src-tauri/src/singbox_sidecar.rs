@@ -10,7 +10,7 @@ const SUBSCRIPTION_USER_AGENTS: &[&str] = &[
   "clash.meta/1.19.15",
   "clash-verge/v2.4.7",
   "Shadowrocket/2650 CFNetwork/3826.500.131 Darwin/24.5.0",
-  "sing-box 1.12.24",
+  "sing-box 1.14.10",
 ];
 
 fn stable_node_id(protocol: &str, server: &str, port: u16, name: &str) -> String {
