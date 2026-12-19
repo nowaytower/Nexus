@@ -2236,12 +2236,12 @@ impl SessionManager {
     } else if !keep_offscreen_win {
       #[cfg(windows)]
       {
-        let offscreen_rect = tauri::Rect {
-          position: tauri::PhysicalPosition::new(4200, 80).into(),
-          size: tauri::PhysicalSize::new(960, 720).into(),
-        };
-        let _ = webview.set_bounds(offscreen_rect);
         let _ = webview.show();
+        platform::lower_windows_webview_to_bottom(&webview);
+        Self::set_right_webview_input_frozen(&webview, true);
+        if let Some(mgr_wv) = app.get_webview("manager") {
+          platform::raise_desktop_webview_to_front(&mgr_wv);
+        }
       }
       #[cfg(not(windows))]
       let _ = webview.hide();

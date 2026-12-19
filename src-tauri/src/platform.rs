@@ -1864,14 +1864,12 @@ pub fn configure_windows_main_window_anti_flicker(window: &tauri::Window) {
       use windows::Win32::UI::WindowsAndMessaging::{
         GetWindowLongW, SetWindowLongW, SetWindowPos, GWL_STYLE, SWP_FRAMECHANGED,
         SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, WS_CLIPCHILDREN, WS_CLIPSIBLINGS,
-        WS_THICKFRAME,
       };
 
       let hwnd = HWND(hwnd_raw.0);
       if !hwnd.is_invalid() {
         let style = GetWindowLongW(hwnd, GWL_STYLE);
-        let desired =
-          style | (WS_CLIPCHILDREN.0 as i32) | (WS_CLIPSIBLINGS.0 as i32) | (WS_THICKFRAME.0 as i32);
+        let desired = style | (WS_CLIPCHILDREN.0 as i32) | (WS_CLIPSIBLINGS.0 as i32);
         if desired != style {
           let _ = SetWindowLongW(hwnd, GWL_STYLE, desired);
           let _ = SetWindowPos(
@@ -1927,36 +1925,48 @@ pub fn apply_windows_main_window_rounded_corners(window: &tauri::Window, _radius
 
 #[cfg(windows)]
 pub fn start_windows_resize_dragging(window: &tauri::Window, direction: &str) {
-  let wmsz: usize = match direction {
-    "resize_w" => 1,  // WMSZ_LEFT
-    "resize_e" => 2,  // WMSZ_RIGHT
-    "resize_n" => 3,  // WMSZ_TOP
-    "resize_nw" => 4, // WMSZ_TOPLEFT
-    "resize_ne" => 5, // WMSZ_TOPRIGHT
-    "resize_s" => 6,  // WMSZ_BOTTOM
-    "resize_sw" => 7, // WMSZ_BOTTOMLEFT
-    "resize_se" => 8, // WMSZ_BOTTOMRIGHT
+  use tauri_runtime::ResizeDirection;
+  let dir = match direction {
+    "resize_w" => ResizeDirection::West,
+    "resize_e" => ResizeDirection::East,
+    "resize_n" => ResizeDirection::North,
+    "resize_nw" => ResizeDirection::NorthWest,
+    "resize_ne" => ResizeDirection::NorthEast,
+    "resize_s" => ResizeDirection::South,
+    "resize_sw" => ResizeDirection::SouthWest,
+    "resize_se" => ResizeDirection::SouthEast,
     _ => return,
   };
-  let Ok(hwnd_raw) = window.hwnd() else {
-    return;
-  };
-  unsafe {
-    use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
-    use windows::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture;
-    use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, SC_SIZE, WM_SYSCOMMAND};
+  let _ = window.start_resize_dragging(dir);
+}
 
-    let hwnd = HWND(hwnd_raw.0);
-    if !hwnd.is_invalid() {
-      let _ = ReleaseCapture();
-      let _ = PostMessageW(
-        Some(hwnd),
-        WM_SYSCOMMAND,
-        WPARAM((SC_SIZE as usize) + wmsz),
-        LPARAM(0),
+#[cfg(windows)]
+pub fn lower_windows_webview_to_bottom(webview: &tauri::Webview) {
+  let _ = webview.with_webview(|platform_wv| unsafe {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{
+      GetWindowLongW, SetWindowLongW, SetWindowPos, GWL_STYLE, HWND_BOTTOM, SWP_NOACTIVATE,
+      SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, WS_CLIPSIBLINGS,
+    };
+
+    let mut hwnd = HWND::default();
+    if platform_wv.controller().ParentWindow(&mut hwnd).is_ok() && !hwnd.is_invalid() {
+      let style = GetWindowLongW(hwnd, GWL_STYLE);
+      let desired = style | (WS_CLIPSIBLINGS.0 as i32);
+      if desired != style {
+        let _ = SetWindowLongW(hwnd, GWL_STYLE, desired);
+      }
+      let _ = SetWindowPos(
+        hwnd,
+        Some(HWND_BOTTOM),
+        0,
+        0,
+        0,
+        0,
+        SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOOWNERZORDER | SWP_NOSIZE,
       );
     }
-  }
+  });
 }
 
 #[cfg(windows)]

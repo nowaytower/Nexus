@@ -79,6 +79,6 @@ wry = { version = "=0.57.2", default-features = false }
 [profile.release]
 opt-level = "z"
 lto = "thin"
-codegen-units = 1
+codegen-units = 16
 panic = "abort"
 strip = true

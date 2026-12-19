@@ -3777,17 +3777,21 @@ impl SessionManager {
         }
       } else if keep_group_offscreen_win || is_active_loading_win {
         Self::resume_warm_entry_if_needed(app, entry, auto_approve);
-        let offscreen_x = (phys_size.width.max(3000) + 1200) as i32;
-        let park_w = right_phys.max(800);
-        let park_h = wv_height_phys.max(600);
-        let rect = (offscreen_x, top_phys as i32, park_w, park_h);
-        if locked.should_apply_webview_bounds(&entry.webview_label, rect) {
-          if let Some(wv) = app.get_webview(&entry.webview_label) {
+        let stage_w = right_phys.max(1);
+        let stage_h = wv_height_phys.max(1);
+        let rect = (left_phys as i32, top_phys as i32, stage_w, stage_h);
+        if let Some(wv) = app.get_webview(&entry.webview_label) {
+          if locked.should_apply_webview_bounds(&entry.webview_label, rect) {
             let _ = wv.set_bounds(tauri::Rect {
               position: tauri::PhysicalPosition::new(rect.0, rect.1).into(),
               size: tauri::PhysicalSize::new(rect.2, rect.3).into(),
             });
             let _ = wv.show();
+          }
+          #[cfg(windows)]
+          {
+            platform::lower_windows_webview_to_bottom(&wv);
+            Self::set_right_webview_input_frozen(&wv, true);
           }
         }
       } else if !keep_visible {
@@ -3952,19 +3956,20 @@ impl SessionManager {
 
     #[cfg(windows)]
     {
-      let offscreen_x = (phys_size.width.max(3000) + 1200) as i32;
-      let park_w = right_phys.max(800);
-      let park_h = wv_height_phys.max(600);
-      let park_rect = (offscreen_x, top_phys as i32, park_w, park_h);
+      let stage_w = right_phys.max(1);
+      let stage_h = wv_height_phys.max(1);
+      let park_rect = (left_phys as i32, top_phys as i32, stage_w, stage_h);
       for label in labels_to_park_offscreen {
-        if locked.should_apply_webview_bounds(&label, park_rect) {
-          if let Some(wv) = app.get_webview(&label) {
+        if let Some(wv) = app.get_webview(&label) {
+          if locked.should_apply_webview_bounds(&label, park_rect) {
             let _ = wv.set_bounds(tauri::Rect {
               position: tauri::PhysicalPosition::new(park_rect.0, park_rect.1).into(),
               size: tauri::PhysicalSize::new(park_rect.2, park_rect.3).into(),
             });
             let _ = wv.show();
           }
+          platform::lower_windows_webview_to_bottom(&wv);
+          Self::set_right_webview_input_frozen(&wv, true);
         }
       }
     }
