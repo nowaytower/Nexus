@@ -104,9 +104,10 @@ fn create_message_media_index(connection: &Connection) -> DbResult<()> {
 fn rebuild_message_media_index(connection: &Connection) -> DbResult<()> {
   let rows = {
     let mut statement = connection.prepare("SELECT owner,id,payload FROM messages")?;
-    statement
+    let rows = statement
       .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?)))?
-      .collect::<rusqlite::Result<Vec<_>>>()?
+      .collect::<rusqlite::Result<Vec<_>>>()?;
+    rows
   };
   let mut insert = connection.prepare(
     "INSERT INTO message_media(owner,message_id,slot,local_path,sync_blob_sha256)
@@ -681,7 +682,7 @@ impl AccountStorage {
 
   pub fn find_sync_blob_sha256(&self, safe_name: &str) -> Option<String> {
     let database = self.database.as_ref()?.lock().ok()?;
-    database.connection
+    let value = database.connection
       .prepare_cached(
         "SELECT sync_blob_sha256 FROM message_media
          WHERE local_path=?1
@@ -689,7 +690,8 @@ impl AccountStorage {
       )
       .ok()?
       .query_row([safe_name.trim()], |row| row.get::<_, String>(0))
-      .ok()
+      .ok();
+    value
   }
 
   pub fn history(directory: &Path, owner: &str, before: usize) -> Result<Vec<GroupChatMessage>, String> {
