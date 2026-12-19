@@ -318,7 +318,6 @@ export interface LocalGatewayPoolTestResult {
 export interface AppSettings {
   minimizeToTray: boolean;
   preventSleep?: boolean;
-  telemetryEnabled?: boolean;
   globalShortcut: string;
   autoApprove: boolean;
   isolateSameProxyKeepAlive: boolean;

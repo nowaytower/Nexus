@@ -18,12 +18,6 @@ function localizeAccountAlias(alias: string | null | undefined): string {
   return clean === "已登录账号" ? t("已登录账号") : (alias ?? "");
 }
 
-function trackFeature(feature: string): void {
-  const clean = feature.trim().toLowerCase().replace(/[^a-z0-9._-]/g, "_").slice(0, 64);
-  if (!clean) return;
-  void invoke("record_telemetry_feature", { feature: clean }).catch(() => {});
-}
-
 function logClientDiagnostic(level: "INFO" | "WARN" | "ERROR", category: string, message: string): void {
   const trimmed = String(message ?? "").trim().slice(0, 500);
   if (!trimmed) return;
@@ -594,7 +588,6 @@ type ModalMode =
       tab: SettingsTab;
       minimizeToTray: boolean;
       preventSleep: boolean;
-      telemetryEnabled: boolean;
       diagSummary: string;
       diagPreview?: DiagnosticPreview | null;
       diagBusy?: boolean;
@@ -9238,13 +9231,6 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
       </div>
       ` : ""}
       <div class="setting-field">
-        <label class="setting-row" for="modal-telemetry-enabled-checkbox">
-          <span class="setting-label">${tHtml("匿名使用统计（帮助改进常用功能与稳定性）")}</span>
-          <input id="modal-telemetry-enabled-checkbox" class="setting-checkbox" type="checkbox" ${modal.telemetryEnabled ? "checked" : ""} ${saving ? "disabled" : ""} />
-        </label>
-        <div class="modal-hint">${tHtml("仅上报功能计数、版本号与平台等匿名指标，不包含账号、Cookie、聊天记录、提示词或代理地址；取消勾选后立即停止统计。")}</div>
-      </div>
-      <div class="setting-field">
         <div class="setting-field-head">
           <span class="modal-desc">${tHtml("一键收集并上报脱敏日志")}</span>
         </div>
@@ -17159,7 +17145,6 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
 
   const openSyncModal = async () => {
     if (modal.kind !== "none") return;
-    trackFeature("modal.sync");
     let savedRelay = "";
     try {
       savedRelay = localStorage.getItem("maam_sync_relay_url") || "";
@@ -17414,7 +17399,6 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     btn.addEventListener("click", () => {
       const next = btn.dataset.desktopTab as DesktopTab | undefined;
       if (!next) return;
-      trackFeature(`tab.${next}`);
       changeDesktopTab(next);
       const splitTab = findSplitExtensionTab();
       if ((!splitTab || next !== splitTab.id) && desktopSplitViewMode === "right") {
@@ -19992,7 +19976,6 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       tab: initialTab,
       minimizeToTray: state.settings.minimizeToTray,
       preventSleep: Boolean(state.settings.preventSleep),
-      telemetryEnabled: state.settings.telemetryEnabled ?? true,
       diagSummary: "",
       diagPreview: null,
       diagBusy: false,
@@ -21808,7 +21791,6 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
   };
 
   const openProxyPoolModal = async (opts?: { createNew?: boolean; poolId?: string }) => {
-    trackFeature("modal.proxy_pool");
     const pools = state.proxyPools ?? [];
     const createOnly = Boolean(opts?.createNew);
     const targetPool: ProxyPool | undefined = createOnly
@@ -24027,12 +24009,6 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     }
   });
 
-  document.querySelector<HTMLInputElement>("#modal-telemetry-enabled-checkbox")?.addEventListener("change", (ev) => {
-    if (modal.kind === "settings") {
-      modal.telemetryEnabled = (ev.currentTarget as HTMLInputElement).checked;
-    }
-  });
-
   document.querySelector<HTMLInputElement>("#modal-diag-summary-input")?.addEventListener("input", (ev) => {
     if (modal.kind === "settings") {
       modal.diagSummary = (ev.currentTarget as HTMLInputElement).value;
@@ -24419,7 +24395,6 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
   });
   document.querySelector("#modal-export-proto-capture-btn")?.addEventListener("click", async () => {
     if (modal.kind !== "settings" || modal.saving) return;
-    trackFeature("diag.protocol_capture");
     modal.saving = true;
     modal.error = undefined;
     render();
@@ -26402,7 +26377,6 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
         saved = await callCommand("update_app_settings", {
           minimizeToTray: currentModal.minimizeToTray,
           preventSleep: currentModal.preventSleep,
-          telemetryEnabled: currentModal.telemetryEnabled,
           globalShortcut: currentModal.globalShortcut.trim(),
           autoApprove: currentModal.autoApprove,
           isolateSameProxyKeepAlive: currentModal.isolateSameProxyKeepAlive,

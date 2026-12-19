@@ -1733,8 +1733,6 @@ impl SessionManager {
       self.cancel_dot_watchers_for_account(&key.uuid);
     }
     self.emit_snapshot(app, &snap);
-    crate::observability::record_feature("chat.direct.send");
-    crate::observability::record_feature(&format!("provider.{}", key.provider_id.as_str()));
     if remote_target_device_id.is_none() {
       self.dispatch_direct_turn_with_brain_targets(
         app,
@@ -3553,8 +3551,6 @@ impl SessionManager {
       self.cancel_dot_watchers_for_account(&key.uuid);
     }
     self.emit_snapshot(app, &snap);
-    crate::observability::record_feature("chat.direct.send");
-    crate::observability::record_feature(&format!("provider.{}", key.provider_id.as_str()));
     if remote_target_device_id.is_none() {
       self.dispatch_direct_turn_with_brain_targets(
         app,

@@ -373,8 +373,6 @@ const BACKEND_EXACT_EN: Readonly<Record<string, string>> = {
   "读取账号 Cookie 超时": "Timed out while reading account cookies",
   "请至少开启「系统弹窗通知」或「提示音」中的一项": "Enable at least one of Desktop Popup Notification or Sound Alert",
   "拉取订阅超时，请检查网络连接或代理设置": "Subscription fetch timed out. Check your network connection or proxy settings.",
-  "匿名使用统计（帮助改进常用功能与稳定性）": "Anonymous usage statistics (helps improve features & stability)",
-  "仅上报功能计数、版本号与平台等匿名指标，不包含账号、Cookie、聊天记录、提示词或代理地址；取消勾选后立即停止统计。": "Only sends anonymous feature counts, app version, and platform. Never includes accounts, cookies, chats, prompts, or proxy URLs.",
   "一键收集并上报脱敏日志": "One-click Sanitized Diagnostic Report",
   "遇到闪退、掉线或报错时可手动收集运行日志；已自动剥离 Cookie、Token、密钥、邮箱、手机号与本机用户名，决不会自动上传。": "Collect runtime logs manually when errors or crashes happen. Automatically redacts cookies, tokens, secrets, emails, phone numbers, and local usernames. Never auto-uploaded.",
   "补充遇到的问题简述（选填，例如：macOS 切号闪退 / 群聊报 TLS 错误）": "Brief description (optional, e.g. crash on switch / group TLS error)",

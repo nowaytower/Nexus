@@ -174,7 +174,6 @@
     "allow-get-webview-cache-status",
     "allow-clear-webview-cache",
     "allow-get-desktop-queue-status",
-    "allow-record-telemetry-feature",
     "allow-record-client-diagnostic-log",
     "allow-build-diagnostic-preview",
     "allow-export-diagnostic-bundle",

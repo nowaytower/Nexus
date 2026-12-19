@@ -781,8 +781,6 @@ impl SessionManager {
 
     let next_seq = self.current_seq.fetch_add(1, Ordering::SeqCst) + 1;
     if !is_cold_start && !key.provider_id.is_external() {
-      crate::observability::record_feature("account.switch");
-      crate::observability::record_feature(&format!("provider.{}", key.provider_id.as_str()));
     }
 
     let (needs_cue_probe, needs_lw_probe, should_resume_pull) = {

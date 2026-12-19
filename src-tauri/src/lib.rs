@@ -1304,11 +1304,6 @@ async fn clear_account_data(
 }
 
 #[tauri::command]
-fn record_telemetry_feature(feature: String) {
-  observability::record_feature(&feature);
-}
-
-#[tauri::command]
 fn record_client_diagnostic_log(level: String, category: String, message: String) {
   observability::log_event(&level, &category, &message);
 }
@@ -1357,7 +1352,6 @@ async fn update_app_settings(
   webview: tauri::Webview,
   minimize_to_tray: bool,
   prevent_sleep: Option<bool>,
-  telemetry_enabled: Option<bool>,
   global_shortcut: String,
   auto_approve: Option<bool>,
   isolate_same_proxy_keep_alive: Option<bool>,
@@ -1388,7 +1382,6 @@ async fn update_app_settings(
       &app,
       minimize_to_tray,
       prevent_sleep,
-      telemetry_enabled,
       &global_shortcut,
       auto_approve,
       isolate_same_proxy_keep_alive,
@@ -3634,7 +3627,6 @@ pub fn run() {
             }
           }
           tauri::WindowEvent::CloseRequested { api, .. } => {
-            mgr_for_resize.trigger_telemetry_flush();
             if !QUIT_REQUESTED.load(Ordering::SeqCst) && mgr_for_resize.minimize_to_tray_enabled() {
               api.prevent_close();
               mgr_for_resize.set_main_window_focused(false);
@@ -3709,7 +3701,6 @@ pub fn run() {
           site_adapters::sync_remote_adapters(adapters_dir).await;
         });
       }
-      session_mgr.start_observability_loop();
       tauri::async_runtime::spawn(async move {
         mgr_for_boot.run_startup_tasks(&app_for_boot).await;
       });
@@ -3884,7 +3875,6 @@ pub fn run() {
       delete_im_channel,
       start_wechat_ilink_qr_login,
       poll_wechat_ilink_qr_login,
-      record_telemetry_feature,
       record_client_diagnostic_log,
       build_diagnostic_preview,
       export_diagnostic_bundle,

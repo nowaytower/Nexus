@@ -1139,7 +1139,6 @@ impl SessionManager {
   pub fn new(app_data_dir: PathBuf) -> Self {
     crate::observability::init(app_data_dir.clone());
     let mut loaded = load_or_migrate_store(&app_data_dir.join("accounts.json"));
-    crate::observability::set_telemetry_enabled(loaded.store.settings.telemetry_enabled);
     crate::observability::log_event(
       "INFO",
       "app",
@@ -1150,7 +1149,6 @@ impl SessionManager {
         std::env::consts::ARCH
       ),
     );
-    crate::observability::record_feature("app.launch");
     let mut startup_store_dirty = false;
     let prev_device_id = loaded.store.settings.webdav.sync_device_id.clone();
     let _local_device_id = loaded.store.settings.webdav.ensure_device_id();
@@ -3965,59 +3963,6 @@ impl SessionManager {
     }
   }
 
-  pub fn start_observability_loop(self: &Arc<Self>) {
-    let mgr = Arc::clone(self);
-    tauri::async_runtime::spawn(async move {
-      tokio::time::sleep(std::time::Duration::from_secs(5)).await;
-      loop {
-        mgr.flush_telemetry_tick().await;
-        tokio::time::sleep(std::time::Duration::from_secs(120)).await;
-      }
-    });
-  }
-
-  pub fn trigger_telemetry_flush(self: &Arc<Self>) {
-    if !crate::observability::is_telemetry_enabled() {
-      return;
-    }
-    let mgr = Arc::clone(self);
-    tauri::async_runtime::spawn(async move {
-      mgr.flush_telemetry_tick().await;
-    });
-  }
-
-  async fn flush_telemetry_tick(&self) {
-    if !crate::observability::is_telemetry_enabled() {
-      return;
-    }
-    let Some(official_url) = crate::self_hosted_sync::official_server_url() else {
-      return;
-    };
-    let (token_opt, is_pro, locale) = {
-      let locked = self.inner.lock().await;
-      let acct = &locked.store.cloud_account;
-      let is_official = acct.is_logged_in()
-        && crate::self_hosted_sync::same_server_origin(&official_url, &acct.server_url);
-      let tok = is_official.then(|| acct.access_token.clone());
-      let pro = is_official
-        && acct.plan.eq_ignore_ascii_case("pro")
-        && (acct.plan_expires_at_ms == 0 || acct.plan_expires_at_ms > now_ms());
-      let loc = if self.ui_english.load(Ordering::Relaxed) {
-        "en"
-      } else {
-        "zh-CN"
-      };
-      (tok, pro, loc)
-    };
-    let _ = crate::observability::flush_telemetry_once(
-      &official_url,
-      token_opt.as_deref(),
-      is_pro,
-      locale,
-    )
-    .await;
-  }
-
   async fn build_diagnostic_meta_and_auth(
     &self,
   ) -> (serde_json::Value, Option<String>, Option<String>, PathBuf) {
@@ -4061,7 +4006,6 @@ impl SessionManager {
       "isPro": is_pro,
       "cloudSyncProvider": format!("{:?}", locked.store.settings.webdav.provider),
       "autoSyncEnabled": locked.store.settings.webdav.auto_sync_enabled,
-      "telemetryEnabled": locked.store.settings.telemetry_enabled,
       "snapshotPerf": crate::observability::snapshot_perf_metrics(),
     });
     (meta, official_url, official_token, locked.app_data_dir.clone())
@@ -4119,7 +4063,6 @@ impl SessionManager {
         .map_err(|e| format!("写入本地诊断日志失败: {e}"))?;
       fallback_dest
     };
-    crate::observability::record_feature("diag.export");
     let path_str = written_path.to_string_lossy().to_string();
     Ok(crate::observability::DiagnosticSubmitResult {
       report_id: None,
@@ -4151,7 +4094,6 @@ impl SessionManager {
       &logs,
     )
     .await?;
-    crate::observability::record_feature("diag.submit");
     Ok(crate::observability::DiagnosticSubmitResult {
       report_id: Some(report_id.clone()),
       uploaded: true,

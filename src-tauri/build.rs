@@ -166,7 +166,6 @@ const APP_COMMANDS: &[&str] = &[
   "get_webview_cache_status",
   "clear_webview_cache",
   "get_desktop_queue_status",
-  "record_telemetry_feature",
   "record_client_diagnostic_log",
   "build_diagnostic_preview",
   "export_diagnostic_bundle",

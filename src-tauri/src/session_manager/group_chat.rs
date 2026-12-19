@@ -1785,7 +1785,6 @@ impl SessionManager {
     reply_to_id: Option<String>,
     template_id: Option<String>,
   ) -> Result<ManagerSnapshot, String> {
-    crate::observability::record_feature("chat.group.send");
     self
       .send_group_message_inner(app, group_id, content, target_members, auto_channels, None, attachments, reply_to_id, template_id, None)
       .await
@@ -1838,7 +1837,6 @@ impl SessionManager {
         .to_string();
 
       let group_automation_allowed = crate::extensions::is_group_automation_available(app).await;
-      crate::observability::record_feature("chat.group.send");
       let (snap, user_msg_id, workflow_mode, dispatch_jobs) = {
         let mut locked = self.inner.lock().await;
         if !locked.conflicts.is_empty() {

@@ -1,10 +1,10 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, Once, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
@@ -15,9 +15,7 @@ const INSTALL_ID_FILE: &str = "install_id";
 const MAX_LOG_FILE_BYTES: u64 = 512 * 1024;
 const MAX_RING_LINES: usize = 600;
 const MAX_LINE_CHARS: usize = 600;
-const MAX_FEATURE_MAP_KEYS: usize = 128;
 
-static TELEMETRY_ENABLED: AtomicBool = AtomicBool::new(true);
 static STATE: OnceLock<ObservabilityState> = OnceLock::new();
 static PANIC_HOOK_ONCE: Once = Once::new();
 
@@ -115,7 +113,6 @@ struct ObservabilityState {
   app_data_dir: PathBuf,
   install_id: String,
   log_lock: Mutex<VecDeque<String>>,
-  feature_counts: Mutex<HashMap<String, u32>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -542,7 +539,6 @@ pub fn init(app_data_dir: PathBuf) {
       app_data_dir,
       install_id,
       log_lock: Mutex::new(initial_ring),
-      feature_counts: Mutex::new(HashMap::new()),
     }
   });
   install_panic_hook_once();
@@ -553,21 +549,6 @@ pub fn get_install_id() -> String {
     .get()
     .map(|s| s.install_id.clone())
     .unwrap_or_else(|| "uninitialized-install".to_string())
-}
-
-pub fn set_telemetry_enabled(enabled: bool) {
-  TELEMETRY_ENABLED.store(enabled, Ordering::Relaxed);
-  if !enabled {
-    if let Some(st) = STATE.get() {
-      if let Ok(mut map) = st.feature_counts.lock() {
-        map.clear();
-      }
-    }
-  }
-}
-
-pub fn is_telemetry_enabled() -> bool {
-  TELEMETRY_ENABLED.load(Ordering::Relaxed)
 }
 
 fn format_log_line(level: &str, category: &str, message: &str) -> String {
@@ -646,58 +627,6 @@ pub fn read_sanitized_logs(max_bytes: usize) -> (String, usize) {
   (capped, line_count)
 }
 
-pub fn is_valid_feature_name(raw: &str) -> bool {
-  let clean = raw.trim();
-  (1..=64).contains(&clean.len())
-    && clean
-      .bytes()
-      .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'.' | b'_' | b'-'))
-}
-
-pub fn record_feature(feature: &str) {
-  if !is_telemetry_enabled() {
-    return;
-  }
-  let clean = feature.trim();
-  if !is_valid_feature_name(clean) {
-    return;
-  }
-  let Some(st) = STATE.get() else {
-    return;
-  };
-  let Ok(mut map) = st.feature_counts.lock() else {
-    return;
-  };
-  if map.len() >= MAX_FEATURE_MAP_KEYS && !map.contains_key(clean) {
-    return;
-  }
-  let entry = map.entry(clean.to_string()).or_insert(0);
-  *entry = entry.saturating_add(1);
-}
-
-fn take_pending_features(st: &ObservabilityState) -> HashMap<String, u32> {
-  let Ok(mut map) = st.feature_counts.lock() else {
-    return HashMap::new();
-  };
-  std::mem::take(&mut *map)
-}
-
-fn restore_pending_features(st: &ObservabilityState, failed: HashMap<String, u32>) {
-  if !is_telemetry_enabled() || failed.is_empty() {
-    return;
-  }
-  let Ok(mut map) = st.feature_counts.lock() else {
-    return;
-  };
-  for (k, v) in failed {
-    if map.len() >= MAX_FEATURE_MAP_KEYS && !map.contains_key(&k) {
-      continue;
-    }
-    let entry = map.entry(k).or_insert(0);
-    *entry = entry.saturating_add(v);
-  }
-}
-
 pub fn normalized_platform_name() -> &'static str {
   if cfg!(target_os = "macos") {
     "macos"
@@ -716,59 +645,6 @@ pub fn normalized_platform_name() -> &'static str {
 
 pub fn os_info_label() -> String {
   format!("{} / {}", normalized_platform_name(), std::env::consts::ARCH)
-}
-
-pub async fn flush_telemetry_once(
-  base_url: &str,
-  access_token: Option<&str>,
-  is_pro: bool,
-  locale: &str,
-) -> Result<usize, String> {
-  if !is_telemetry_enabled() {
-    return Ok(0);
-  }
-  let Some(st) = STATE.get() else {
-    return Ok(0);
-  };
-  let pending = take_pending_features(st);
-  let events: Vec<Value> = pending
-    .iter()
-    .map(|(feature, count)| json!({ "feature": feature, "count": count }))
-    .collect();
-  let count_len = events.len();
-  let clean_base = base_url.trim().trim_end_matches('/');
-  let url = format!("{clean_base}/v1/telemetry/batch");
-
-  let client = crate::platform::new_reqwest_client_builder_with_alpn(true)
-    .timeout(Duration::from_secs(8))
-    .build()
-    .map_err(|e| format!("创建遥测 HTTP 客户端失败: {e}"))?;
-
-  let mut req = client.post(&url).json(&json!({
-    "installId": st.install_id,
-    "platform": normalized_platform_name(),
-    "arch": std::env::consts::ARCH,
-    "osVersion": os_info_label(),
-    "appVersion": env!("CARGO_PKG_VERSION"),
-    "locale": locale,
-    "isPro": is_pro,
-    "events": events,
-  }));
-  if let Some(tok) = access_token.map(str::trim).filter(|s| !s.is_empty()) {
-    req = req.bearer_auth(tok);
-  }
-
-  match req.send().await {
-    Ok(resp) if resp.status().is_success() => Ok(count_len),
-    Ok(resp) => {
-      restore_pending_features(st, pending);
-      Err(format!("遥测上报 HTTP {}", resp.status().as_u16()))
-    }
-    Err(err) => {
-      restore_pending_features(st, pending);
-      Err(format!("遥测上报失败: {err}"))
-    }
-  }
 }
 
 pub async fn submit_diagnostic_report_to_server(
@@ -866,13 +742,12 @@ paths /Users/ldjx/Library/Application Support /home/bob/data C:\\Users\\Administ
   }
 
   #[test]
-  fn ring_buffer_and_telemetry_aggregation_work() {
+  fn ring_buffer_and_log_sanitizing_work() {
     let dir = std::env::temp_dir().join(format!("maam-obs-test-{}", Uuid::new_v4().simple()));
     let st = ObservabilityState {
       app_data_dir: dir.clone(),
       install_id: load_or_create_install_id(&dir),
       log_lock: Mutex::new(VecDeque::new()),
-      feature_counts: Mutex::new(HashMap::new()),
     };
     let _ = fs::create_dir_all(&dir);
 
@@ -885,18 +760,6 @@ paths /Users/ldjx/Library/Application Support /home/bob/data C:\\Users\\Administ
     let tail = truncate_tail_utf8(&joined, 80);
     assert!(tail.len() <= 80);
     assert!(tail.contains("event-9"));
-
-    {
-      let mut map = st.feature_counts.lock().unwrap();
-      map.insert("chat.direct.send".to_string(), 3);
-    }
-    let taken = take_pending_features(&st);
-    assert_eq!(taken.get("chat.direct.send"), Some(&3));
-    assert!(st.feature_counts.lock().unwrap().is_empty());
-
-    TELEMETRY_ENABLED.store(true, Ordering::Relaxed);
-    restore_pending_features(&st, taken);
-    assert_eq!(st.feature_counts.lock().unwrap().get("chat.direct.send"), Some(&3));
 
     let _ = fs::remove_dir_all(&dir);
   }

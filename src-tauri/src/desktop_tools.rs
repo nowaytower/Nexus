@@ -3303,7 +3303,6 @@ $title = if ($win) {{ [string]$win.Current.Name }} else {{ '' }}
     if is_emergency_stopped() {
       return Err("已触发急停，中止执行".to_string());
     }
-    crate::observability::record_feature("desktop_tool.exec");
     if name == "desktop_browser" {
       return execute_browser_tool(args).await;
     }
