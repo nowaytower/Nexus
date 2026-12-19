@@ -1139,7 +1139,7 @@ impl SessionManager {
   /// Used by low-priority cache maintenance to leave WebView profiles that
   /// are still alive in the warm pool alone. It only takes a non-blocking
   /// snapshot of the keys and treats a busy manager as active.
-  #[cfg(desktop)]
+  #[cfg_attr(not(desktop), allow(dead_code))]
   pub(crate) fn is_webview_profile_active(&self, uuid: &str) -> bool {
     match self.inner.try_lock() {
       Ok(locked) => locked.warm_pool.keys().any(|key| key.uuid == uuid),
@@ -3246,6 +3246,7 @@ impl SessionManager {
     for victim in victims {
       if let Some(entry) = locked.warm_pool.remove(&victim) {
         Self::close_warm_entry(app, entry);
+        crate::webview_cache_maintenance::mark_profile_for_background_sweep(&victim.uuid);
       }
     }
   }
@@ -3277,6 +3278,7 @@ impl SessionManager {
       };
       if let Some(entry) = locked.warm_pool.remove(&victim) {
         Self::close_warm_entry(app, entry);
+        crate::webview_cache_maintenance::mark_profile_for_background_sweep(&victim.uuid);
       }
     }
   }
@@ -3337,6 +3339,7 @@ impl SessionManager {
         for victim in duplicate_victims {
           if let Some(entry) = locked.warm_pool.remove(&victim) {
             Self::close_warm_entry(app, entry);
+            crate::webview_cache_maintenance::mark_profile_for_background_sweep(&victim.uuid);
             closed_any = true;
           }
         }
@@ -3366,6 +3369,7 @@ impl SessionManager {
           }
           if let Some(entry) = locked.warm_pool.remove(&victim) {
             Self::close_warm_entry(app, entry);
+            crate::webview_cache_maintenance::mark_profile_for_background_sweep(&victim.uuid);
             closed_any = true;
           }
         }

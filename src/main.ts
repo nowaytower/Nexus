@@ -172,6 +172,8 @@ import type {
   ThemeMode,
   UpdateCheckResult,
   UpdateProgressEvent,
+  WebviewCacheClearProgress,
+  WebviewCacheClearResult,
   WebviewCacheStatus,
 } from "./types";
 
@@ -624,6 +626,9 @@ type ModalMode =
       cacheStatus?: WebviewCacheStatus | null;
       cacheBusy?: boolean;
       cacheMessage?: string | null;
+      cacheProgress?: WebviewCacheClearProgress | null;
+      cacheForceArmed?: boolean;
+      cacheCancelRequested?: boolean;
       replyNotificationEnabled: boolean;
       replySoundEnabled: boolean;
       replySoundPreset: string;
@@ -7319,6 +7324,173 @@ function formatBytes(bytes: number): string {
   return idx === 0 ? `${Math.round(val)} B` : `${val.toFixed(1)} ${units[idx]}`;
 }
 
+function formatCacheTime(ms: number | null | undefined): string {
+  if (typeof ms !== "number" || !Number.isFinite(ms) || ms <= 0) return t("—");
+  return new Date(ms).toLocaleString(getLanguage(), {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function cacheStageLabel(progress: WebviewCacheClearProgress | null | undefined): string {
+  if (!progress) return t("等待清理任务开始…");
+  switch (progress.stage) {
+    case "queued":
+      return t("等待维护通道…");
+    case "scanning":
+      return t("正在检查账号（{0}/{1}）", progress.processedProfiles, progress.totalProfiles);
+    case "cleaning":
+      return t("正在清理账号（{0}/{1}）", progress.processedProfiles, progress.totalProfiles);
+    case "refreshing":
+      return t("正在刷新缓存统计…");
+    case "done":
+      return t("清理完成");
+    case "cancelled":
+      return t("已取消，保留已完成的结果");
+  }
+}
+
+function cacheProgressDetail(progress: WebviewCacheClearProgress | null | undefined): string {
+  if (!progress) return t("准备中，尚未删除任何文件。");
+  return t(
+    "已释放 {0} · 清理 {1} 个目录 · 失败 {2} 个目录 · 跳过 {3} 个账号（使用中 {4} / 近期写入 {5}）",
+    formatBytes(progress.freedBytes),
+    progress.removed,
+    progress.failed,
+    progress.skippedInUse + progress.skippedRecent,
+    progress.skippedInUse,
+    progress.skippedRecent
+  );
+}
+
+function formatCacheClearSummary(result: Pick<WebviewCacheClearResult, "freedBytes" | "removed" | "failed" | "skippedInUse" | "skippedRecent" | "forced" | "cancelled">): string {
+  const prefix = result.cancelled
+    ? t("已取消，保留已完成的结果：")
+    : result.forced
+      ? t("已强制尝试全部账号：")
+      : t("安全清理完成：");
+  return t(
+    "{0}已释放 {1}，清理 {2} 个目录，失败 {3} 个目录；跳过使用中账号 {4} 个、近期写入账号 {5} 个。",
+    prefix,
+    formatBytes(result.freedBytes),
+    result.removed,
+    result.failed,
+    result.skippedInUse,
+    result.skippedRecent
+  );
+}
+
+function updateCacheProgressDom(progress: WebviewCacheClearProgress): boolean {
+  const bar = document.querySelector<HTMLElement>("#cache-progress-bar");
+  if (!bar) return false;
+  const pct = Math.max(0, Math.min(100, Math.round(progress.percent)));
+  bar.style.width = `${pct}%`;
+  bar.parentElement?.setAttribute("aria-valuenow", String(pct));
+  const label = document.querySelector<HTMLElement>("#cache-progress-label");
+  const percent = document.querySelector<HTMLElement>("#cache-progress-percent");
+  const detail = document.querySelector<HTMLElement>("#cache-progress-detail");
+  if (label) label.textContent = cacheStageLabel(progress);
+  if (percent) percent.textContent = `${pct}%`;
+  if (detail) detail.textContent = cacheProgressDetail(progress);
+  return true;
+}
+
+let activeCacheClearProgress: WebviewCacheClearProgress | null = null;
+// Backend job ids only increase during this app session. Keep the highest
+// observed id even after a job ends, so late events from an older job cannot
+// replace a newer job's state (including after the settings modal is reopened).
+let cacheClearJobGeneration = 0;
+let cacheClearJobSettled = true;
+let cacheClearRequestPending = false;
+let cacheClearRequestToken = 0;
+
+function isTerminalCacheProgress(progress: WebviewCacheClearProgress | null | undefined): boolean {
+  return progress?.stage === "done" || progress?.stage === "cancelled";
+}
+
+function currentCacheClearProgress(): WebviewCacheClearProgress | null {
+  return activeCacheClearProgress;
+}
+
+function isCacheClearJobLive(): boolean {
+  return cacheClearJobGeneration > 0 && !cacheClearJobSettled;
+}
+
+function isCacheClearBusy(): boolean {
+  return cacheClearRequestPending || isCacheClearJobLive();
+}
+
+function liveCacheClearProgress(): WebviewCacheClearProgress | null {
+  const progress = currentCacheClearProgress();
+  return isCacheClearJobLive() && progress?.jobId === cacheClearJobGeneration ? progress : null;
+}
+
+function recordCacheClearProgress(progress: WebviewCacheClearProgress): boolean {
+  if (progress.jobId < cacheClearJobGeneration) return false;
+  if (progress.jobId === cacheClearJobGeneration && cacheClearJobSettled) return false;
+  cacheClearJobGeneration = progress.jobId;
+  cacheClearJobSettled = isTerminalCacheProgress(progress);
+  if (cacheClearJobSettled) cacheClearRequestPending = false;
+  activeCacheClearProgress = progress;
+  return true;
+}
+
+async function startWebviewCacheClear(force: boolean): Promise<void> {
+  const currentModal = modal;
+  if (currentModal.kind !== "settings" || currentModal.cacheBusy || isCacheClearBusy()) return;
+  const previousJobId = cacheClearJobGeneration;
+  const requestToken = ++cacheClearRequestToken;
+  cacheClearRequestPending = true;
+  currentModal.cacheBusy = true;
+  currentModal.cacheProgress = null;
+  currentModal.cacheMessage = null;
+  currentModal.cacheForceArmed = false;
+  currentModal.cacheCancelRequested = false;
+  rerenderPreservingScroll();
+  try {
+    const result = await invoke<WebviewCacheClearResult>("clear_webview_cache", { force });
+    if (requestToken !== cacheClearRequestToken) return;
+    cacheClearRequestPending = false;
+    recordCacheClearProgress({
+      jobId: result.jobId,
+      forced: result.forced,
+      stage: result.cancelled ? "cancelled" : "done",
+      processedProfiles: 0,
+      totalProfiles: 0,
+      percent: result.cancelled ? 0 : 100,
+      freedBytes: result.freedBytes,
+      removed: result.removed,
+      failed: result.failed,
+      skippedInUse: result.skippedInUse,
+      skippedRecent: result.skippedRecent,
+    });
+    if (cacheClearJobGeneration !== result.jobId) return;
+    currentModal.cacheBusy = false;
+    currentModal.cacheProgress = null;
+    currentModal.cacheCancelRequested = false;
+    currentModal.cacheMessage = formatCacheClearSummary(result);
+    if (modal === currentModal) rerenderPreservingScroll();
+    const status = await invoke<WebviewCacheStatus>("get_webview_cache_status");
+    currentModal.cacheStatus = status;
+    if (modal === currentModal && currentModal.kind === "settings" && !currentModal.cacheBusy) {
+      rerenderPreservingScroll();
+    }
+  } catch (err) {
+    if (requestToken !== cacheClearRequestToken) return;
+    cacheClearRequestPending = false;
+    // A newer job's events own the UI. An error before any newer event belongs
+    // to this request and must be shown, even when an older job id is retained.
+    if (cacheClearJobGeneration > previousJobId) return;
+    currentModal.cacheBusy = false;
+    currentModal.cacheCancelRequested = false;
+    currentModal.cacheMessage = String(err);
+    if (modal === currentModal) rerenderPreservingScroll();
+  }
+}
+
 function formatProgressSummary(evt: UpdateProgressEvent): string {
   if (evt.stage === "verifying") return t("校验中");
   if (evt.stage === "installing") return t("正在替换");
@@ -8648,14 +8820,36 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
         <div class="appearance-row-head">
           <div>
             <div class="appearance-title">${tHtml("WebView2 缓存清理")}</div>
-            <div class="appearance-sub">${tHtml("仅清理可重新生成的网页缓存；Cookie、登录状态、本地存储与账号数据不会删除。")}</div>
+            <div class="appearance-sub">${tHtml("仅清理可重新生成的网页缓存；账号、头像源文件、Cookie、登录状态、本地存储与聊天附件均不会删除。")}</div>
           </div>
-          <button id="settings-clear-cache-btn" class="btn mini-test-btn" type="button" ${modal.cacheBusy ? "disabled" : ""}>${modal.cacheBusy ? tHtml("清理中…") : tHtml("立即清理")}</button>
         </div>
         <div class="cache-status-line">
-          <span>${tHtml("当前可清理：{0}", modal.cacheBusy && !modal.cacheStatus ? t("读取中…") : modal.cacheStatus ? formatBytes(modal.cacheStatus.cacheBytes) : t("—"))}</span>
-          <span>${tHtml("自动清理：每 {0} 天检查一次，仅处理超过 {1} 且已闲置的账号缓存", modal.cacheStatus?.autoCleanDays ?? 3, formatBytes(modal.cacheStatus?.autoCleanThresholdBytes ?? 8 * 1024 * 1024))}</span>
-          ${(modal.cacheStatus?.pendingRetryDirs ?? 0) > 0 ? `<span>${tHtml("等待重试：{0} 个缓存目录", modal.cacheStatus?.pendingRetryDirs ?? 0)}</span>` : ""}
+          <span>${tHtml("当前可清理：{0}", !modal.cacheStatus ? t("读取中…") : modal.cacheStatus.snapshotReady ? formatBytes(modal.cacheStatus.cacheBytes) : t("后台统计中…"))}</span>
+          <span>${tHtml("上次成功清理：{0}", modal.cacheStatus?.lastCleanedAtMs ? formatCacheTime(modal.cacheStatus.lastCleanedAtMs) : t("暂无记录"))}</span>
+          <span>${tHtml("下次自动检查：{0}", modal.cacheStatus?.nextAutoCheckAtMs ? formatCacheTime(modal.cacheStatus.nextAutoCheckAtMs) : t("启动后自动安排"))}</span>
+          <span>${tHtml("预计最早可清理：{0}", modal.cacheStatus?.nextCleanAtMs ? (modal.cacheStatus.nextCleanAtMs <= Date.now() ? t("现在（等待自动调度）") : formatCacheTime(modal.cacheStatus.nextCleanAtMs)) : t("暂无符合条件的目录"))}</span>
+          <span>${tHtml("待重试目录：{0} 个", modal.cacheStatus?.pendingRetryDirs ?? 0)}</span>
+          ${(modal.cacheStatus?.pendingRetryDirs ?? 0) > 0 && modal.cacheStatus?.nextRetryAtMs ? `<span>${modal.cacheStatus.nextRetryAtMs <= Date.now() ? tHtml("最早重试：即将开始") : tHtml("最早重试：{0}", formatCacheTime(modal.cacheStatus.nextRetryAtMs))}</span>` : ""}
+          ${modal.cacheStatus?.scannedAtMs ? `<span>${tHtml("统计时间：{0}", formatCacheTime(modal.cacheStatus.scannedAtMs))}</span>` : ""}
+        </div>
+        <div class="cache-policy-note">${tHtml("自动维护每 {0} 小时检查一次，启动约 10 分钟后首次执行。单个账号可清理缓存合计达到 {1}、不在活跃账号中且 {2} 分钟内无缓存写入，各目录在距上次成功清理满 {3} 天后才会清理；待重试目录按退避重试。每轮最多处理 {4} 个目录或 {5}，未完成部分顺延，回收闲置账号会提前提示后台处理。“预计最早可清理”按当前缓存占用、写入宽限与目录冷却估算，实际还会受活跃账号和每轮预算影响。", modal.cacheStatus?.autoCheckIntervalHours ?? 6, formatBytes(modal.cacheStatus?.autoCleanThresholdBytes ?? 8 * 1024 * 1024), modal.cacheStatus?.autoCleanGraceMins ?? 15, modal.cacheStatus?.autoCleanDays ?? 3, modal.cacheStatus?.autoCleanMaxDirsPerPass ?? 12, formatBytes(modal.cacheStatus?.autoCleanMaxBytesPerPass ?? 128 * 1024 * 1024))}</div>
+        <div class="cache-policy-note">${tHtml("“立即清理”只处理已释放且近期无写入的账号，并报告跳过原因；“强制尝试全部账号”会尝试包括活跃账号在内的全部缓存目录，仍只处理白名单，被占用的目录会失败并稍后重试。")}</div>
+        ${modal.cacheBusy ? `
+          <div class="cache-progress" role="status" aria-live="polite">
+            <div class="cache-progress-head">
+              <span id="cache-progress-label">${escapeHtml(cacheStageLabel(modal.cacheProgress))}</span>
+              <span id="cache-progress-percent">${Math.max(0, Math.min(100, Math.round(modal.cacheProgress?.percent ?? 0)))}%</span>
+            </div>
+            <div class="cache-progress-track" role="progressbar" aria-label="${escapeHtml(t("WebView2 缓存清理进度"))}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.max(0, Math.min(100, Math.round(modal.cacheProgress?.percent ?? 0)))}">
+              <div id="cache-progress-bar" class="cache-progress-bar" style="width:${Math.max(0, Math.min(100, Math.round(modal.cacheProgress?.percent ?? 0)))}%"></div>
+            </div>
+            <div id="cache-progress-detail" class="cache-progress-detail">${escapeHtml(cacheProgressDetail(modal.cacheProgress))}</div>
+          </div>
+        ` : ""}
+        <div class="cache-actions">
+          <button id="settings-clear-cache-btn" class="btn mini-test-btn" type="button" ${modal.cacheBusy ? "disabled" : ""}>${modal.cacheBusy ? tHtml("清理中…") : tHtml("立即清理")}</button>
+          <button id="settings-force-clear-cache-btn" class="btn mini-test-btn cache-force-btn${modal.cacheForceArmed ? " is-armed" : ""}" type="button" ${modal.cacheBusy ? "disabled" : ""}>${modal.cacheForceArmed ? tHtml("确认强制清理") : tHtml("强制尝试全部账号")}</button>
+          ${modal.cacheBusy ? `<button id="settings-cancel-cache-btn" class="btn mini-test-btn" type="button" ${modal.cacheCancelRequested ? "disabled" : ""}>${modal.cacheCancelRequested ? tHtml("正在取消…") : tHtml("取消清理")}</button>` : ""}
         </div>
         ${modal.cacheMessage ? `<div class="modal-hint cache-message">${escapeHtml(modal.cacheMessage)}</div>` : ""}
       </div>
@@ -19792,8 +19986,11 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       dataDirSaving: false,
       dataDirMessage: null,
       cacheStatus: null,
-      cacheBusy: false,
+      cacheBusy: isCacheClearBusy(),
       cacheMessage: null,
+      cacheProgress: liveCacheClearProgress(),
+      cacheForceArmed: false,
+      cacheCancelRequested: false,
       replyNotificationEnabled: state.settings.replyNotificationEnabled ?? true,
       replySoundEnabled: state.settings.replySoundEnabled ?? true,
       replySoundPreset: resolveReplySoundPreset(state.settings.replySoundPreset).id,
@@ -19862,10 +20059,36 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
             render();
           }
         });
+      const cacheJobIdAtStatusRequest = cacheClearJobGeneration;
       void invoke<WebviewCacheStatus>("get_webview_cache_status")
         .then((status) => {
           if (modal === openingModal && modal.kind === "settings") {
             modal.cacheStatus = status;
+            // A running job with a newer id may have started outside this
+            // modal's event history. A terminal event for the same id wins
+            // over a slightly older status response.
+            if (
+              status.manualClearRunning &&
+              status.manualClearJobId != null &&
+              status.manualClearJobId > cacheClearJobGeneration
+            ) {
+              cacheClearJobGeneration = status.manualClearJobId;
+              cacheClearJobSettled = false;
+              activeCacheClearProgress = null;
+            }
+            if (
+              !status.manualClearRunning &&
+              cacheClearJobGeneration === cacheJobIdAtStatusRequest &&
+              isCacheClearJobLive()
+            ) {
+              // No newer event arrived while this snapshot was requested, and
+              // the backend confirms that job is no longer running. Recover
+              // from a missing terminal event instead of locking the controls.
+              cacheClearJobSettled = true;
+              activeCacheClearProgress = null;
+            }
+            modal.cacheBusy = isCacheClearBusy();
+            modal.cacheProgress = liveCacheClearProgress();
             render();
           }
         })
@@ -20014,24 +20237,46 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       if (modal === currentModal) rerenderPreservingScroll();
     }
   });
-  document.querySelector("#settings-clear-cache-btn")?.addEventListener("click", async () => {
+  document.querySelector("#settings-clear-cache-btn")?.addEventListener("click", () => {
+    void startWebviewCacheClear(false);
+  });
+  document.querySelector("#settings-force-clear-cache-btn")?.addEventListener("click", () => {
     const currentModal = modal;
     if (currentModal.kind !== "settings" || currentModal.cacheBusy) return;
-    currentModal.cacheBusy = true;
+    if (!currentModal.cacheForceArmed) {
+      currentModal.cacheForceArmed = true;
+      currentModal.cacheMessage = t("强制模式会尝试清理包括正在使用或刚写入的账号在内的全部白名单缓存目录；账号、Cookie、登录状态与聊天附件仍不会删除。被占用的目录会失败并稍后重试。再次点击“确认强制清理”继续。");
+      rerenderPreservingScroll();
+      return;
+    }
+    void startWebviewCacheClear(true);
+  });
+  document.querySelector("#settings-cancel-cache-btn")?.addEventListener("click", async () => {
+    const currentModal = modal;
+    if (currentModal.kind !== "settings" || !currentModal.cacheBusy || currentModal.cacheCancelRequested) return;
+    currentModal.cacheCancelRequested = true;
     currentModal.cacheMessage = null;
     rerenderPreservingScroll();
     try {
-      const result = await invoke<{ freedBytes: number; removed: number; failed: number }>("clear_webview_cache");
-      currentModal.cacheMessage = result.failed > 0
-        ? t("已释放 {0}，清理 {1} 个缓存目录，{2} 个目录正被占用，可在下次自动维护时重试。", formatBytes(result.freedBytes), result.removed, result.failed)
-        : t("已释放 {0}，清理 {1} 个缓存目录。", formatBytes(result.freedBytes), result.removed);
-      const status = await invoke<WebviewCacheStatus>("get_webview_cache_status");
-      currentModal.cacheStatus = status;
+      const requested = await invoke<boolean>("cancel_webview_cache_clear");
+      if (modal === currentModal && currentModal.kind === "settings" && currentModal.cacheBusy) {
+        if (!requested) {
+          cacheClearRequestPending = false;
+          cacheClearRequestToken++;
+          currentModal.cacheBusy = false;
+          currentModal.cacheCancelRequested = false;
+          activeCacheClearProgress = null;
+          cacheClearJobSettled = true;
+          currentModal.cacheMessage = t("当前没有可取消的清理任务。");
+        }
+        rerenderPreservingScroll();
+      }
     } catch (err) {
-      currentModal.cacheMessage = String(err);
-    } finally {
-      currentModal.cacheBusy = false;
-      if (modal === currentModal) rerenderPreservingScroll();
+      if (modal === currentModal && currentModal.kind === "settings") {
+        currentModal.cacheCancelRequested = false;
+        currentModal.cacheMessage = String(err);
+        rerenderPreservingScroll();
+      }
     }
   });
 
@@ -27784,6 +28029,30 @@ async function bootstrap(): Promise<void> {
       }),
       3000,
       "listen:desktop-control-progress"
+    ),
+    withBootTimeout(
+      listen<WebviewCacheClearProgress>("webview-cache-clear-progress", (event) => {
+        const progress = event.payload;
+        if (!recordCacheClearProgress(progress)) return;
+        const currentModal = modal;
+        if (currentModal.kind !== "settings") return;
+        currentModal.cacheProgress = progress;
+        if (isTerminalCacheProgress(progress)) {
+          currentModal.cacheBusy = false;
+          currentModal.cacheCancelRequested = false;
+          currentModal.cacheForceArmed = false;
+          currentModal.cacheMessage = formatCacheClearSummary({
+            ...progress,
+            cancelled: progress.stage === "cancelled",
+          });
+          rerenderPreservingScroll();
+          return;
+        }
+        currentModal.cacheBusy = true;
+        if (!updateCacheProgressDom(progress)) rerenderPreservingScroll();
+      }),
+      3000,
+      "listen:webview-cache-clear-progress"
     ),
     withBootTimeout(
       listen<UpdateProgressEvent>("update-progress", (event) => {

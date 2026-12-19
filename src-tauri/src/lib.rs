@@ -50,7 +50,7 @@ use sync_bundle::{
 #[cfg(desktop)]
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use updater::{InstallUpdateOutcome, InstallUpdateRequest, UpdateCheckResult};
 
 #[cfg(desktop)]
@@ -3209,10 +3209,27 @@ async fn get_webview_cache_status(
 #[tauri::command]
 async fn clear_webview_cache(
   app: tauri::AppHandle,
+  force: Option<bool>,
 ) -> Result<webview_cache_maintenance::WebviewCacheClearResult, String> {
+  let forced = force.unwrap_or(false);
+  let (guard, cancel) = webview_cache_maintenance::begin_manual_job()?;
+  let job_id = guard.id();
   let data_dir = resolve_app_data_dir(&app);
+  let manager = app.state::<Arc<SessionManager>>().inner().clone();
+  let progress_app = app.clone();
   let result = tauri::async_runtime::spawn_blocking(move || {
-    webview_cache_maintenance::clear_reclaimable_caches(&data_dir)
+    let _guard = guard;
+    let mut report = |progress: &webview_cache_maintenance::WebviewCacheClearProgress| {
+      let _ = progress_app.emit("webview-cache-clear-progress", progress);
+    };
+    webview_cache_maintenance::clear_reclaimable_caches_with_policy(
+      &data_dir,
+      forced,
+      job_id,
+      &|uuid| manager.is_webview_profile_active(uuid),
+      &cancel,
+      &mut report,
+    )
   })
   .await
   .map_err(|err| format!("清理 WebView2 缓存失败：{err}"))?;
@@ -3220,11 +3237,22 @@ async fn clear_webview_cache(
     "INFO",
     "cache",
     &format!(
-      "manual webview cache clear: removed={} failed={} freed_bytes={}",
-      result.removed, result.failed, result.freed_bytes
+      "manual webview cache clear: forced={} cancelled={} removed={} failed={} skipped_in_use={} skipped_recent={} freed_bytes={}",
+      result.forced,
+      result.cancelled,
+      result.removed,
+      result.failed,
+      result.skipped_in_use,
+      result.skipped_recent,
+      result.freed_bytes
     ),
   );
   Ok(result)
+}
+
+#[tauri::command]
+fn cancel_webview_cache_clear() -> bool {
+  webview_cache_maintenance::request_cancel_manual_job()
 }
 
 fn copy_data_dir_tolerant(src: &std::path::Path, dst: &std::path::Path, files: &mut u64, bytes: &mut u64) {
@@ -3717,6 +3745,7 @@ pub fn run() {
       pick_data_directory,
       get_webview_cache_status,
       clear_webview_cache,
+      cancel_webview_cache_clear,
       get_manager_state,
       select_provider,
       add_account,

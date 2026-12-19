@@ -16724,6 +16724,91 @@ html[data-platform="windows"] .desktop-shell.wx-desktop {
   font-size: 11.5px;
 }
 
+.cache-maintenance-section .cache-policy-note {
+  margin: 0;
+  color: var(--maam-text-secondary);
+  font-size: 11px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.cache-maintenance-section .cache-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.settings-modal-card .cache-maintenance-section .cache-force-btn.is-armed {
+  border-color: #d97706 !important;
+  background: color-mix(in srgb, #d97706 14%, var(--maam-surface)) !important;
+  color: var(--maam-text) !important;
+}
+
+.cache-maintenance-section .cache-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px 10px;
+  border: 1px solid var(--maam-border);
+  border-radius: var(--maam-radius-md);
+  background: var(--maam-subtle);
+}
+
+.cache-maintenance-section .cache-progress-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--maam-text);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.cache-maintenance-section .cache-progress-head span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.cache-maintenance-section #cache-progress-percent {
+  flex: 0 0 auto;
+  color: var(--maam-accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.cache-maintenance-section .cache-progress-track {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--maam-border);
+}
+
+.cache-maintenance-section .cache-progress-bar {
+  height: 100%;
+  min-width: 0;
+  border-radius: inherit;
+  background: var(--maam-accent);
+  transition: width 160ms ease;
+}
+
+.cache-maintenance-section .cache-progress-detail {
+  color: var(--maam-text-secondary);
+  font-size: 11px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.cache-maintenance-section .mini-test-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cache-maintenance-section .cache-progress-bar {
+    transition: none;
+  }
+}
+
 /* ==========================================================================
    Compact desktop chrome — real-account polish (v0.9.19)
    The earlier pass targeted the empty-state shell. These rules also cover the

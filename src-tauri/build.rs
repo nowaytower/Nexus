@@ -165,6 +165,7 @@ const APP_COMMANDS: &[&str] = &[
   "pick_data_directory",
   "get_webview_cache_status",
   "clear_webview_cache",
+  "cancel_webview_cache_clear",
   "get_desktop_queue_status",
   "record_client_diagnostic_log",
   "build_diagnostic_preview",

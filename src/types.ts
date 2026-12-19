@@ -1003,4 +1003,42 @@ export interface WebviewCacheStatus {
   autoCleanDays: number;
   autoCleanThresholdBytes: number;
   pendingRetryDirs: number;
+  snapshotReady: boolean;
+  scannedAtMs: number | null;
+  nextAutoCheckAtMs: number | null;
+  nextCleanAtMs: number | null;
+  nextRetryAtMs: number | null;
+  autoCheckIntervalHours: number;
+  autoCleanGraceMins: number;
+  autoCleanMaxBytesPerPass: number;
+  autoCleanMaxDirsPerPass: number;
+  manualClearRunning: boolean;
+  manualClearJobId: number | null;
+}
+
+export type WebviewCacheClearStage = "queued" | "scanning" | "cleaning" | "refreshing" | "done" | "cancelled";
+
+export interface WebviewCacheClearProgress {
+  jobId: number;
+  forced: boolean;
+  stage: WebviewCacheClearStage;
+  processedProfiles: number;
+  totalProfiles: number;
+  percent: number;
+  freedBytes: number;
+  removed: number;
+  failed: number;
+  skippedInUse: number;
+  skippedRecent: number;
+}
+
+export interface WebviewCacheClearResult {
+  jobId: number;
+  freedBytes: number;
+  removed: number;
+  failed: number;
+  skippedInUse: number;
+  skippedRecent: number;
+  cancelled: boolean;
+  forced: boolean;
 }
