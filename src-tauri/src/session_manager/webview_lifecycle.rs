@@ -928,7 +928,33 @@ impl SessionManager {
           locked.hark_browser_waiting_uuid = None;
           locked.notice = None;
           locked.prewarm_failed.remove(&key);
-          self.hide_foreground_slot(app, next_seq, &mut locked).await;
+          let is_instant_warm_target = !Self::uses_native_direct_stage(&acc)
+            && !locked.store.settings.isolate_same_proxy_keep_alive
+            && locked.warm_pool.get(&key).is_some_and(|entry| {
+              entry.paint_ready
+                && (cfg!(not(target_os = "macos")) || entry.staged_painted)
+                && app.get_webview(&entry.webview_label).is_some()
+            });
+          if is_instant_warm_target {
+            if let Some(old_key) = locked
+              .active_slot
+              .as_ref()
+              .filter(|s| s.account_key != key)
+              .map(|s| s.account_key.clone())
+            {
+              if let Some(entry) = locked.warm_pool.get_mut(&old_key) {
+                if let Some(popup_label) = entry.popup_label.take() {
+                  if let Some(popup_win) = app.get_webview_window(&popup_label) {
+                    #[cfg(target_os = "macos")]
+                    platform::detach_macos_popup_navigation_delegate(&popup_win);
+                    let _ = popup_win.close();
+                  }
+                }
+              }
+            }
+          } else {
+            self.hide_foreground_slot(app, next_seq, &mut locked).await;
+          }
           if Self::uses_native_direct_stage(&acc) {
             if let Some(entry) = locked.warm_pool.remove(&key) {
               Self::close_warm_entry(app, entry);
@@ -1035,6 +1061,9 @@ impl SessionManager {
               locked.store.last_committed = Some(key.clone());
               if let Err(err) = locked.persist_metadata() {
                 locked.store.last_committed = prev_last;
+                if is_instant_warm_target {
+                  self.hide_foreground_slot(app, next_seq, &mut locked).await;
+                }
                 locked.notice = Some(format!("提交账号记录写盘失败: {err}"));
                 DesktopSwitchPlan::Abort(Self::snapshot_from_locked(&locked))
               } else {

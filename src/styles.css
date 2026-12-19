@@ -18333,3 +18333,25 @@ html[data-platform="windows"] .desktop-shell.wx-desktop {
 .desktop-shell .settings-content-footer .modal-hint {
   font-size: 12px !important;
 }
+
+/* Windows 10 / 11 透明圆角窗口（跨版本无锯齿圆角，避免 SetWindowRgn 破坏 DWM） */
+html[data-platform="windows"],
+html[data-platform="windows"] body,
+html[data-platform="windows"] #app {
+  background: transparent !important;
+}
+
+html[data-platform="windows"] .desktop-shell.wx-desktop {
+  border-radius: 14px !important;
+  overflow: hidden !important;
+  border: 1px solid rgba(15, 23, 42, 0.14) !important;
+}
+
+:root[data-theme="dark"][data-platform="windows"] .desktop-shell.wx-desktop {
+  border-color: rgba(255, 255, 255, 0.14) !important;
+}
+
+html[data-platform="windows"][data-maximized="true"] .desktop-shell.wx-desktop {
+  border-radius: 0 !important;
+  border: 0 !important;
+}

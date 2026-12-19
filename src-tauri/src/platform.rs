@@ -895,6 +895,7 @@ pub async fn create_windows_account_webview(
   loop {
     match window.add_child(build()?, position, size) {
       Ok(webview) => {
+        configure_windows_account_webview_anti_flicker(&webview);
         register_windows_browser_exit(&webview, Arc::clone(&profile)).await;
         return Ok(webview);
       }
@@ -1947,6 +1948,26 @@ pub fn configure_windows_webview_anti_flicker(webview: &tauri::Webview) {
           SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
         );
       }
+    }
+  });
+}
+
+#[cfg(windows)]
+pub fn configure_windows_account_webview_anti_flicker(webview: &tauri::Webview) {
+  configure_windows_webview_anti_flicker(webview);
+  let _ = webview.with_webview(|platform_wv| unsafe {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+      ICoreWebView2Controller2, COREWEBVIEW2_COLOR,
+    };
+    use windows::core::Interface;
+
+    if let Ok(controller2) = platform_wv.controller().cast::<ICoreWebView2Controller2>() {
+      let _ = controller2.SetDefaultBackgroundColor(COREWEBVIEW2_COLOR {
+        A: 255,
+        R: 255,
+        G: 255,
+        B: 255,
+      });
     }
   });
 }

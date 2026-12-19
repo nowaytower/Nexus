@@ -3508,8 +3508,6 @@ impl SessionManager {
           locked.invalidate_webview_layout_cache(&label);
           if let Some(wv) = app.get_webview(&label) {
             let _ = wv.hide();
-            #[cfg(windows)]
-            platform::set_windows_webview_memory_usage_low(&wv, true);
           }
         }
       }
@@ -3747,6 +3745,7 @@ impl SessionManager {
     }
 
     let auto_approve = locked.store.settings.auto_approve;
+    let mut labels_to_hide: Vec<String> = Vec::new();
     for entry in locked.warm_pool.values() {
       let keep_visible = Some(&entry.webview_label) == active_committed_label.as_ref()
         || (stage_loading_behind && Some(&entry.webview_label) == active_loading_label.as_ref())
@@ -3790,11 +3789,7 @@ impl SessionManager {
           }
         }
         if locked.should_hide_webview(&entry.webview_label) {
-          if let Some(wv) = app.get_webview(&entry.webview_label) {
-            let _ = wv.hide();
-            #[cfg(windows)]
-            platform::set_windows_webview_memory_usage_low(&wv, true);
-          }
+          labels_to_hide.push(entry.webview_label.clone());
         }
       }
     }
@@ -3928,6 +3923,12 @@ impl SessionManager {
           platform::raise_desktop_webview_to_front(&mgr_wv);
           let _ = mgr_wv.set_focus();
         }
+      }
+    }
+
+    for label in labels_to_hide {
+      if let Some(wv) = app.get_webview(&label) {
+        let _ = wv.hide();
       }
     }
 
