@@ -3506,6 +3506,7 @@ impl SessionManager {
         }
         if let Some(label) = hide_label {
           locked.invalidate_webview_layout_cache(&label);
+          #[cfg(not(windows))]
           if let Some(wv) = app.get_webview(&label) {
             let _ = wv.hide();
           }
@@ -3746,6 +3747,8 @@ impl SessionManager {
 
     let auto_approve = locked.store.settings.auto_approve;
     let mut labels_to_hide: Vec<String> = Vec::new();
+    #[cfg(windows)]
+    let mut labels_to_park_offscreen: Vec<String> = Vec::new();
     for entry in locked.warm_pool.values() {
       let keep_visible = Some(&entry.webview_label) == active_committed_label.as_ref()
         || (stage_loading_behind && Some(&entry.webview_label) == active_loading_label.as_ref())
@@ -3755,6 +3758,11 @@ impl SessionManager {
       let keep_group_offscreen_win = !keep_visible
         && group_work_offscreen_win
         && locked.in_flight_group_members.contains_key(&entry.account_key);
+      #[cfg(windows)]
+      let is_active_loading_win =
+        !keep_visible && Some(&entry.webview_label) == active_loading_label.as_ref();
+      #[cfg(not(windows))]
+      let is_active_loading_win = false;
       if keep_group_behind {
         Self::resume_warm_entry_if_needed(app, entry, auto_approve);
         let rect = (left_phys as i32, top_phys as i32, right_phys, wv_height_phys);
@@ -3767,7 +3775,7 @@ impl SessionManager {
             let _ = wv.show();
           }
         }
-      } else if keep_group_offscreen_win {
+      } else if keep_group_offscreen_win || is_active_loading_win {
         Self::resume_warm_entry_if_needed(app, entry, auto_approve);
         let offscreen_x = (phys_size.width.max(3000) + 1200) as i32;
         let park_w = right_phys.max(800);
@@ -3788,6 +3796,17 @@ impl SessionManager {
             let _ = wv.set_zoom(base_zoom);
           }
         }
+        #[cfg(windows)]
+        {
+          if entry.suspended.load(Ordering::SeqCst) {
+            if locked.should_hide_webview(&entry.webview_label) {
+              labels_to_hide.push(entry.webview_label.clone());
+            }
+          } else {
+            labels_to_park_offscreen.push(entry.webview_label.clone());
+          }
+        }
+        #[cfg(not(windows))]
         if locked.should_hide_webview(&entry.webview_label) {
           labels_to_hide.push(entry.webview_label.clone());
         }
@@ -3810,6 +3829,11 @@ impl SessionManager {
       if !active_in_extra {
         if let Some(acc_wv) = app.get_webview(&active_label) {
           if locked.modal_active || right_phys <= 1 || wv_height_phys <= 1 {
+            #[cfg(windows)]
+            {
+              labels_to_park_offscreen.push(active_label.clone());
+            }
+            #[cfg(not(windows))]
             if locked.should_hide_webview(&active_label) {
               let _ = acc_wv.hide();
             }
@@ -3922,6 +3946,25 @@ impl SessionManager {
         if let Some(mgr_wv) = app.get_webview("manager") {
           platform::raise_desktop_webview_to_front(&mgr_wv);
           let _ = mgr_wv.set_focus();
+        }
+      }
+    }
+
+    #[cfg(windows)]
+    {
+      let offscreen_x = (phys_size.width.max(3000) + 1200) as i32;
+      let park_w = right_phys.max(800);
+      let park_h = wv_height_phys.max(600);
+      let park_rect = (offscreen_x, top_phys as i32, park_w, park_h);
+      for label in labels_to_park_offscreen {
+        if locked.should_apply_webview_bounds(&label, park_rect) {
+          if let Some(wv) = app.get_webview(&label) {
+            let _ = wv.set_bounds(tauri::Rect {
+              position: tauri::PhysicalPosition::new(park_rect.0, park_rect.1).into(),
+              size: tauri::PhysicalSize::new(park_rect.2, park_rect.3).into(),
+            });
+            let _ = wv.show();
+          }
         }
       }
     }

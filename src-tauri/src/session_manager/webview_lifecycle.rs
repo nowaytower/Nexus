@@ -2234,6 +2234,16 @@ impl SessionManager {
         platform::raise_macos_webview_to_front(&mgr_wv);
       }
     } else if !keep_offscreen_win {
+      #[cfg(windows)]
+      {
+        let offscreen_rect = tauri::Rect {
+          position: tauri::PhysicalPosition::new(4200, 80).into(),
+          size: tauri::PhysicalSize::new(960, 720).into(),
+        };
+        let _ = webview.set_bounds(offscreen_rect);
+        let _ = webview.show();
+      }
+      #[cfg(not(windows))]
       let _ = webview.hide();
     }
     self.navigate_desktop_account(app, &webview, key, view_instance_id, load_gen).await

@@ -3050,6 +3050,11 @@ async fn window_control(
       "close" => {
         win.close().map_err(|e| format!("关闭窗口失败: {e}"))?;
       }
+      "resize_n" | "resize_s" | "resize_e" | "resize_w" | "resize_ne" | "resize_nw"
+      | "resize_se" | "resize_sw" => {
+        #[cfg(windows)]
+        platform::start_windows_resize_dragging(&win, action.as_str());
+      }
       _ => {}
     }
   }

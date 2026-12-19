@@ -6,12 +6,12 @@
 
 ### Windows 防频闪、内存与安全优化
 - 全平台（Windows / macOS 桌面端及 Android 端）内置 `sing-box` 内核由 `1.12.24`（`go1.25.7`）升级至官方正式版 `1.14.10`（`go1.26.x`），补齐 2026 年 Go 标准库（`crypto/x509`、`net/http` 等）安全修复；已验证新版运行时配置与 `1.14.10` 完全兼容
-- 修复 Windows 桌面端窗口与内嵌 WebView 叠加及切号导致的黑块与频闪：主窗口启用 `WS_CLIPCHILDREN | WS_CLIPSIBLINGS`，所有账号子 WebView 统一启用 `WS_CLIPSIBLINGS` 并显式设置 `ICoreWebView2Controller2::SetDefaultBackgroundColor` 浅色底色，彻底消除 DPI 缩放与首帧重排时的黑色 L 形露底；热池账号切换改为「先显示置顶新视图、后隐藏旧视图」无缝双缓冲，并仅在 45 秒空闲挂起前切换 `LOW` 内存目标级别，消除切号白闪/黑闪
+- 修复 Windows 桌面端窗口与内嵌 WebView 叠加及切号导致的透壁纸与频闪：主窗口启用 `WS_CLIPCHILDREN | WS_CLIPSIBLINGS | WS_THICKFRAME`，所有账号子 WebView 统一启用 `WS_CLIPSIBLINGS` 与浅色 `DefaultBackgroundColor`；加载中及热池后台账号改用离屏保活合成（仅在 45 秒空闲挂起前隐藏），彻底消除 `IsVisible` 反复重建 DirectComposition 表面导致的 200ms 透壁纸与切号频闪
 - 接入 WebView2 `ICoreWebView2_19::SetMemoryUsageTargetLevel` 与 45 秒空闲自动挂起（`TrySuspend`），兼顾切号零闪屏流畅度与后台低内存占用；空闲回收保底热槽位收紧至最多保留 1 个最近后台实例
 - Windows 端默认后台保活窗口数由 10 调整为 4（可调上限仍保持 24），默认空闲自动回收时间由 30 分钟调整为 10 分钟，并在设置弹窗新增「10 分钟」快捷预设
 
 ### 界面与设置体验优化
-- Windows 10 / 11 桌面端统一启用原生透明无边框窗口 + 14px CSS 抗锯齿外圆角与柔和描边（最大化自动切回直角贴边），在 Windows 10 上同样呈现流畅圆角且彻底杜绝旧版 GDI 裁切导致的缩放黑边/经典按钮异常；内部三栏与顶栏统一为 12px 精致圆角卡片
+- Windows 10 / 11 桌面端统一启用原生透明无边框窗口 + 14px CSS 抗锯齿外圆角、100% 不透明实底外壳与 8 方向原生 `SC_SIZE` 边缘/四角拖拽缩放热区（最大化自动切回直角贴边并隐藏缩放热区），在 Windows 10 上同样呈现无透底、可自由缩放的流畅圆角窗口；内部三栏与顶栏统一为 12px 精致圆角卡片
 - 保留右上角标准 Windows 窗口控制三键与左侧列表 `<` 收缩/展开按钮
 - 左上角「灵枢」应用图标换新为蓝紫渐变超椭圆 + 发光多轨道枢纽 SVG 徽标
 - 设置弹窗升级为 20px 圆角与独立 14px 白底分组卡片，左侧 6 个分类补齐线性图标与靛蓝选中胶囊，数据目录模式切换改为类 iOS 分段胶囊控件
