@@ -5,7 +5,7 @@
 ## 0.9.28
 
 ### Windows 防频闪、内存与安全优化
-- 桌面端内置 `sing-box` 内核由 `1.12.24`（`go1.25.7`）升级至官方正式版 `1.14.10`（`go1.26.12`），补齐 2026 年 Go 标准库（`crypto/x509`、`net/http` 等）安全修复；已验证新版运行时配置与 `1.14.10` 完全兼容
+- 全平台（Windows / macOS 桌面端及 Android 端）内置 `sing-box` 内核由 `1.12.24`（`go1.25.7`）升级至官方正式版 `1.14.10`（`go1.26.x`），补齐 2026 年 Go 标准库（`crypto/x509`、`net/http` 等）安全修复；已验证新版运行时配置与 `1.14.10` 完全兼容
 - 修复 Windows 桌面端窗口与内嵌 WebView 叠加导致的频闪：主窗口启用 `WS_CLIPCHILDREN | WS_CLIPSIBLINGS`，`manager` 及账号子 WebView 启用 `WS_CLIPSIBLINGS`；置顶前先通过 `GetParent` + `GetWindow(GW_CHILD)` 检查是否已在最前并移除 `SWP_ASYNCWINDOWPOS`，消除重复重排与跨帧竞态闪屏
 - 接入 WebView2 `ICoreWebView2_19::SetMemoryUsageTargetLevel`：切走或隐藏后台账号时立即切入 `LOW` 低内存目标级别，切回前台或分屏显示时恢复 `NORMAL`；挂起前同步降低内存目标级别
 - Windows 端后台空闲自动挂起（`TrySuspend`）阈值由 180 秒下调至 45 秒，空闲回收保底热槽位收紧至最多保留 1 个最近后台实例

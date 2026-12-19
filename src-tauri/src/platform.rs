@@ -1901,6 +1901,7 @@ pub fn apply_windows_main_window_rounded_corners(window: &tauri::Window, radius_
     use windows::Win32::Foundation::HWND;
     use windows::Win32::Graphics::Dwm::{
       DwmSetWindowAttribute, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DWMWCP_ROUND,
+      DWM_WINDOW_CORNER_PREFERENCE,
     };
     use windows::Win32::Graphics::Gdi::{CreateRoundRectRgn, DeleteObject, SetWindowRgn, HGDIOBJ};
 
