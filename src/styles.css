@@ -18334,94 +18334,11 @@ html[data-platform="windows"] .desktop-shell.wx-desktop {
   font-size: 12px !important;
 }
 
-/* Windows 10 / 11 透明圆角窗口（跨版本无锯齿圆角，避免 SetWindowRgn 破坏 DWM） */
-html[data-platform="windows"],
-html[data-platform="windows"] body,
-html[data-platform="windows"] #app {
-  background: transparent !important;
-}
-
+/* Windows 原生不透明外壳（保留系统原生拖拽、8方向边缘缩放与 DWM 阴影） */
 html[data-platform="windows"] .desktop-shell.wx-desktop {
-  border-radius: 14px !important;
-  overflow: hidden !important;
   background: var(--maam-bg, #f1f4f9) !important;
-  border: 1px solid rgba(15, 23, 42, 0.14) !important;
 }
 
 :root[data-theme="dark"][data-platform="windows"] .desktop-shell.wx-desktop {
   background: var(--maam-bg, #14171f) !important;
-  border-color: rgba(255, 255, 255, 0.14) !important;
-}
-
-html[data-platform="windows"][data-maximized="true"] .desktop-shell.wx-desktop {
-  border-radius: 0 !important;
-  border: 0 !important;
-}
-
-/* Windows 无边框透明窗口 8 方向原生缩放热区（最大化时自动隐藏） */
-.wx-win-resize-handle {
-  position: fixed;
-  z-index: 99999;
-  background: transparent;
-  user-select: none;
-  -webkit-user-select: none;
-}
-.wx-win-resize-handle.is-n {
-  top: 0;
-  left: 12px;
-  right: 12px;
-  height: 6px;
-  cursor: ns-resize;
-}
-.wx-win-resize-handle.is-s {
-  bottom: 0;
-  left: 12px;
-  right: 12px;
-  height: 6px;
-  cursor: ns-resize;
-}
-.wx-win-resize-handle.is-w {
-  left: 0;
-  top: 12px;
-  bottom: 12px;
-  width: 6px;
-  cursor: ew-resize;
-}
-.wx-win-resize-handle.is-e {
-  right: 0;
-  top: 12px;
-  bottom: 12px;
-  width: 6px;
-  cursor: ew-resize;
-}
-.wx-win-resize-handle.is-nw {
-  top: 0;
-  left: 0;
-  width: 12px;
-  height: 12px;
-  cursor: nwse-resize;
-}
-.wx-win-resize-handle.is-ne {
-  top: 0;
-  right: 0;
-  width: 12px;
-  height: 12px;
-  cursor: nesw-resize;
-}
-.wx-win-resize-handle.is-sw {
-  bottom: 0;
-  left: 0;
-  width: 12px;
-  height: 12px;
-  cursor: nesw-resize;
-}
-.wx-win-resize-handle.is-se {
-  bottom: 0;
-  right: 0;
-  width: 12px;
-  height: 12px;
-  cursor: nwse-resize;
-}
-html[data-maximized="true"] .wx-win-resize-handle {
-  display: none !important;
 }

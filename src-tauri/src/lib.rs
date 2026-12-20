@@ -3597,8 +3597,7 @@ pub fn run() {
         #[cfg(windows)]
         let main_window_builder = main_window_builder
           .decorations(false)
-          .transparent(true)
-          .shadow(false);
+          .shadow(true);
         let main_window = main_window_builder.build()?;
         #[cfg(windows)]
         {
@@ -3623,7 +3622,6 @@ pub fn run() {
             });
         #[cfg(windows)]
         let manager_builder = manager_builder
-          .transparent(true)
           .initialization_script("document.documentElement.dataset.platform='windows';");
         let _manager_wv = main_window.add_child(
           manager_builder,

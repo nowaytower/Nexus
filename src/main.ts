@@ -16398,18 +16398,6 @@ function renderSnapshotToDom(): void {
       : null;
     root.innerHTML = `
       <div class="desktop-shell wx-desktop ${snapshot.platform === "windows" ? "is-windows" : snapshot.platform === "macos" ? "is-macos" : ""}">
-        ${
-          snapshot.platform === "windows"
-            ? `<div class="wx-win-resize-handle is-n" data-wx-resize="resize_n" aria-hidden="true"></div>
-               <div class="wx-win-resize-handle is-s" data-wx-resize="resize_s" aria-hidden="true"></div>
-               <div class="wx-win-resize-handle is-e" data-wx-resize="resize_e" aria-hidden="true"></div>
-               <div class="wx-win-resize-handle is-w" data-wx-resize="resize_w" aria-hidden="true"></div>
-               <div class="wx-win-resize-handle is-nw" data-wx-resize="resize_nw" aria-hidden="true"></div>
-               <div class="wx-win-resize-handle is-ne" data-wx-resize="resize_ne" aria-hidden="true"></div>
-               <div class="wx-win-resize-handle is-sw" data-wx-resize="resize_sw" aria-hidden="true"></div>
-               <div class="wx-win-resize-handle is-se" data-wx-resize="resize_se" aria-hidden="true"></div>`
-            : ""
-        }
         <div class="lg-blobs" aria-hidden="true">
           <div class="lg-blob lg-blob-1"></div>
           <div class="lg-blob lg-blob-2"></div>
@@ -18509,17 +18497,6 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
   });
   document.querySelector("#win-close-btn")?.addEventListener("click", () => {
     void invoke("window_control", { action: "close" }).catch(() => {});
-  });
-  document.querySelectorAll<HTMLElement>("[data-wx-resize]").forEach((handle) => {
-    handle.addEventListener("mousedown", (event) => {
-      if (event.button !== 0) return;
-      event.preventDefault();
-      event.stopPropagation();
-      const action = handle.dataset.wxResize;
-      if (action) {
-        void invoke("window_control", { action }).catch(() => {});
-      }
-    });
   });
 
   document.querySelector("#group-chat-rail-btn")?.addEventListener("click", async () => {
