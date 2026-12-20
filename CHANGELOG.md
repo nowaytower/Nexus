@@ -2,6 +2,13 @@
 
 本文件记录中文版本更新说明；GitHub Release 的更新日志会自动读取对应版本段落（见 `scripts/make-release-manifest.mjs`）。
 
+## 0.9.31
+
+### Windows 启动/切换 Muse 对话白屏与右侧频闪修复
+- 修复自动打开或切换到 Muse 账号后右侧长时间空白、必须拖大/拖动一下窗口才出现对话窗格：`wait_paint_and_finalize_desktop` 提交后延迟 160ms / 700ms 各补一次布局刷新，`InstantWarm` 切号后延迟 120ms / 520ms 各补一次，抵消后续周期刷新或停靠逻辑把新页重新压回/漏抬
+- Windows 加载阶段不再露出空白舞台：`stage_loading_behind` 扩展到 Windows，加载中的账号 WebView 会被显示、解除输入冻结并抬到 manager 之上，加载完成后再切为正式激活页
+- 修复右侧对话窗格持续频闪：新增 WebView 层级状态缓存 `desktop_z_cache`，只在状态真正翻转时才执行 show/unfreeze/raise（激活页）或 show/lower/freeze（停靠页），周期状态刷新触发的重复布局不再反复调用 SetWindowPos / ShowWindow / EnableWindow；布局失效、隐藏与关闭时同步清理该缓存
+
 ## 0.9.30
 
 ### Windows 窗口拖动修复与主程序更名为 Nexus.exe

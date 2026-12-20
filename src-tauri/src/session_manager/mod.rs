@@ -413,6 +413,19 @@ impl InnerState {
     cache.remove(label);
     let mut zcache = self.desktop_extra_zoom_cache.lock().unwrap_or_else(|e| e.into_inner());
     zcache.remove(label);
+    let mut zc = self.desktop_z_cache.lock().unwrap_or_else(|e| e.into_inner());
+    zc.remove(label);
+  }
+
+  #[cfg(desktop)]
+  fn take_z_state_change(&self, label: &str, front: bool) -> bool {
+    let mut cache = self.desktop_z_cache.lock().unwrap_or_else(|e| e.into_inner());
+    if cache.get(label) == Some(&front) {
+      false
+    } else {
+      cache.insert(label.to_string(), front);
+      true
+    }
   }
 
   #[cfg(desktop)]
@@ -538,6 +551,10 @@ pub(crate) struct InnerState {
   desktop_layout_cache: std::sync::Mutex<HashMap<String, Option<(i32, i32, u32, u32)>>>,
   #[cfg(desktop)]
   desktop_extra_zoom_cache: std::sync::Mutex<HashMap<String, f64>>,
+  #[cfg(desktop)]
+  /// 每个 webview 当前的层级状态：Some(true)=已抬到最前并显示，Some(false)=已停靠到底层并冻结。
+  /// 只在状态真正变化时才调用 show/lower/raise/冻结，避免周期刷新触发布局时反复闪烁。
+  desktop_z_cache: std::sync::Mutex<HashMap<String, bool>>,
   global_shortcut_active: bool,
   global_shortcut_error: Option<String>,
   active_group_id: Option<String>,
@@ -1347,6 +1364,8 @@ impl SessionManager {
         desktop_layout_cache: std::sync::Mutex::new(HashMap::new()),
         #[cfg(desktop)]
         desktop_extra_zoom_cache: std::sync::Mutex::new(HashMap::new()),
+        #[cfg(desktop)]
+        desktop_z_cache: std::sync::Mutex::new(HashMap::new()),
         global_shortcut_active: false,
         global_shortcut_error: None,
         active_group_id: None,
@@ -3701,7 +3720,7 @@ impl SessionManager {
       }
     });
 
-    let stage_loading_behind = cfg!(target_os = "macos")
+    let stage_loading_behind = cfg!(any(target_os = "macos", windows))
       && active_committed_label.is_none()
       && active_loading_label.is_some()
       && right_phys > 1
@@ -3871,17 +3890,20 @@ impl SessionManager {
               platform::set_windows_webview_memory_usage_low(&acc_wv, false);
             }
             // bounds 没变化时也要确保激活页处于显示/解冻状态，再抬到最上层，
-            // 避免被 park/hide 过的 webview 残留隐藏或冻结而出现整块白屏。
-            let _ = acc_wv.show();
-            Self::set_right_webview_input_frozen(&acc_wv, false);
-            platform::raise_desktop_webview_to_front(&acc_wv);
+            // 避免被 park/hide 过的 webview 残留隐藏或冻结而出现整块白屏；
+            // 已处于最前/解冻状态时不再重复 show/raise，避免周期刷新触发布局时闪烁。
+            if locked.take_z_state_change(&active_label, true) {
+              let _ = acc_wv.show();
+              Self::set_right_webview_input_frozen(&acc_wv, false);
+              platform::raise_desktop_webview_to_front(&acc_wv);
+            }
           }
         }
       }
     } else if extra_rects.is_empty() {
       if let Some(mgr_wv) = app.get_webview("manager") {
         platform::raise_desktop_webview_to_front(&mgr_wv);
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         {
           if let Some(loading_label) =
             active_loading_label.filter(|_| right_phys > 1 && wv_height_phys > 1)
@@ -3898,9 +3920,16 @@ impl SessionManager {
                   position: tauri::PhysicalPosition::new(rect.0, rect.1).into(),
                   size: tauri::PhysicalSize::new(rect.2, rect.3).into(),
                 });
+                #[cfg(target_os = "macos")]
                 platform::apply_macos_webview_bottom_corners(&loading_wv, 19.0);
+                #[cfg(windows)]
+                platform::set_windows_webview_memory_usage_low(&loading_wv, false);
                 let _ = loading_wv.show();
+                Self::set_right_webview_input_frozen(&loading_wv, false);
+                #[cfg(target_os = "macos")]
                 platform::raise_desktop_webview_to_front(&mgr_wv);
+                #[cfg(windows)]
+                platform::raise_desktop_webview_to_front(&loading_wv);
               }
             }
           }
@@ -3969,14 +3998,17 @@ impl SessionManager {
               size: tauri::PhysicalSize::new(park_rect.2, park_rect.3).into(),
             });
           }
-          let _ = wv.show();
-          platform::lower_windows_webview_to_bottom(&wv);
-          Self::set_right_webview_input_frozen(&wv, true);
+          if locked.take_z_state_change(&label, false) {
+            let _ = wv.show();
+            platform::lower_windows_webview_to_bottom(&wv);
+            Self::set_right_webview_input_frozen(&wv, true);
+          }
         }
       }
     }
 
     for label in labels_to_hide {
+      locked.invalidate_webview_layout_cache(&label);
       if let Some(wv) = app.get_webview(&label) {
         let _ = wv.hide();
       }
@@ -3989,6 +4021,8 @@ impl SessionManager {
       });
       let mut zcache = locked.desktop_extra_zoom_cache.lock().unwrap_or_else(|e| e.into_inner());
       zcache.retain(|label, _| locked.warm_pool.values().any(|e| e.webview_label == *label));
+      let mut zc = locked.desktop_z_cache.lock().unwrap_or_else(|e| e.into_inner());
+      zc.retain(|label, _| locked.warm_pool.values().any(|e| e.webview_label == *label));
     }
   }
 

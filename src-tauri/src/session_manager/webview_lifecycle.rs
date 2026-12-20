@@ -1138,6 +1138,15 @@ impl SessionManager {
           } else {
             probe_notify.notify_one();
           }
+          // 切号后补一次布局刷新，抵消紧随其后的状态刷新/停靠逻辑把新页又压回的可能。
+          let mgr_relayout = Arc::clone(self);
+          let app_relayout = app.clone();
+          tauri::async_runtime::spawn(async move {
+            for delay in [120_u64, 520_u64] {
+              tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
+              mgr_relayout.recompute_desktop_bounds(&app_relayout).await;
+            }
+          });
           Ok(self.get_snapshot().await)
         }
         #[cfg(target_os = "macos")]
@@ -2236,12 +2245,11 @@ impl SessionManager {
     } else if !keep_offscreen_win {
       #[cfg(windows)]
       {
+        // 新预热/新建的账号页只压到底层，**不要**再把 manager 抬到最前——
+        // 否则会把当前正在显示的账号 WebView 盖住（右侧白屏），直到下次窗口 Resized 才恢复。
         let _ = webview.show();
         platform::lower_windows_webview_to_bottom(&webview);
         Self::set_right_webview_input_frozen(&webview, true);
-        if let Some(mgr_wv) = app.get_webview("manager") {
-          platform::raise_desktop_webview_to_front(&mgr_wv);
-        }
       }
       #[cfg(not(windows))]
       let _ = webview.hide();
@@ -2901,6 +2909,19 @@ impl SessionManager {
 
     if let Some(snap) = snap_opt {
       self.emit_snapshot(app, &snap);
+    }
+
+    // 页面刚提交/首帧后补两次布局刷新：避免后续周期事件把激活页重新压回或漏抬，
+    // 出现「白屏要拖一下窗口才显示对话」的问题。
+    {
+      let mgr_relayout = Arc::clone(self);
+      let app_relayout = app.clone();
+      tauri::async_runtime::spawn(async move {
+        for delay in [160_u64, 700_u64] {
+          tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
+          mgr_relayout.recompute_desktop_bounds(&app_relayout).await;
+        }
+      });
     }
 
     let mgr_next = Arc::clone(self);
