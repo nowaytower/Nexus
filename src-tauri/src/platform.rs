@@ -1924,6 +1924,33 @@ pub fn apply_windows_main_window_rounded_corners(window: &tauri::Window, _radius
 }
 
 #[cfg(windows)]
+pub fn start_windows_window_dragging(window: &tauri::Window) {
+  let Ok(hwnd_raw) = window.hwnd() else {
+    return;
+  };
+  unsafe {
+    use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
+    use windows::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture;
+    use windows::Win32::UI::WindowsAndMessaging::{
+      GetCursorPos, PostMessageW, SetForegroundWindow, HTCAPTION, WM_NCLBUTTONDOWN,
+    };
+
+    let hwnd = HWND(hwnd_raw.0);
+    if hwnd.is_invalid() {
+      return;
+    }
+    let _ = SetForegroundWindow(hwnd);
+    let mut pt = POINT::default();
+    let _ = GetCursorPos(&mut pt);
+    let lparam = LPARAM(
+      (((pt.x as i16 as u16) as u32) | (((pt.y as i16 as u16) as u32) << 16)) as isize,
+    );
+    let _ = ReleaseCapture();
+    let _ = PostMessageW(Some(hwnd), WM_NCLBUTTONDOWN, WPARAM(HTCAPTION as usize), lparam);
+  }
+}
+
+#[cfg(windows)]
 pub fn start_windows_resize_dragging(window: &tauri::Window, direction: &str) {
   use tauri_runtime::ResizeDirection;
   let dir = match direction {

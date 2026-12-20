@@ -3869,10 +3869,12 @@ impl SessionManager {
               platform::apply_macos_webview_bottom_corners(&acc_wv, 19.0);
               #[cfg(windows)]
               platform::set_windows_webview_memory_usage_low(&acc_wv, false);
-              let _ = acc_wv.show();
             }
-            platform::raise_desktop_webview_to_front(&acc_wv);
+            // bounds 没变化时也要确保激活页处于显示/解冻状态，再抬到最上层，
+            // 避免被 park/hide 过的 webview 残留隐藏或冻结而出现整块白屏。
+            let _ = acc_wv.show();
             Self::set_right_webview_input_frozen(&acc_wv, false);
+            platform::raise_desktop_webview_to_front(&acc_wv);
           }
         }
       }
@@ -3966,8 +3968,8 @@ impl SessionManager {
               position: tauri::PhysicalPosition::new(park_rect.0, park_rect.1).into(),
               size: tauri::PhysicalSize::new(park_rect.2, park_rect.3).into(),
             });
-            let _ = wv.show();
           }
+          let _ = wv.show();
           platform::lower_windows_webview_to_bottom(&wv);
           Self::set_right_webview_input_frozen(&wv, true);
         }

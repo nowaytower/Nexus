@@ -2234,7 +2234,7 @@ impl SessionManager {
       return None;
     }
 
-    if let Some(reply) = self
+    let mut turn_reply = self
       .run_group_member_turn(
         app,
         group_id,
@@ -2247,8 +2247,60 @@ impl SessionManager {
         attachment,
         hop_depth,
       )
-      .await
-    {
+      .await;
+    // Muse VM 冷启动/尚未分配（lease-vm 等待超时）时任务还没提交出去，属于可安全重试；
+    // 并发派单高峰先等一会儿自动重试，避免把个别账号直接标成「发送受阻」。
+    let mut vm_wait_retries = 0u8;
+    while turn_reply.is_none() && member_key.provider_id.is_muse() && vm_wait_retries < 2 {
+      let retryable = {
+        let mut locked = self.inner.lock().await;
+        let Some(message) = locked
+          .store
+          .group_chats
+          .iter_mut()
+          .find(|group| group.id == group_id)
+          .and_then(|group| group.messages.iter_mut().find(|message| message.id == msg_id))
+        else {
+          break;
+        };
+        let retryable_reason = message.error.as_deref().is_some_and(|reason| {
+          reason.contains("Muse VM 暂未分配") || reason.contains("Muse lease-vm 失败")
+        });
+        let unconfirmed = message
+          .task
+          .as_ref()
+          .is_some_and(|task| task.submission_unconfirmed);
+        if retryable_reason && !unconfirmed {
+          message.status = GroupReplyStatus::Queued;
+          message.error = None;
+          message.content.clear();
+          true
+        } else {
+          false
+        }
+      };
+      if !retryable {
+        break;
+      }
+      vm_wait_retries += 1;
+      let delay_ms = if vm_wait_retries == 1 { 5_000 } else { 15_000 };
+      tokio::time::sleep(std::time::Duration::from_millis(delay_ms)).await;
+      turn_reply = self
+        .run_group_member_turn(
+          app,
+          group_id,
+          member_key,
+          msg_id,
+          user_msg_id,
+          raw_user_content,
+          stage_instruction,
+          fallback_stage_instruction,
+          attachment,
+          hop_depth,
+        )
+        .await;
+    }
+    if let Some(reply) = turn_reply {
       let mut locked = self.inner.lock().await;
       locked.group_channel_last_account.insert(
         (group_id.to_string(), member_key.provider_id.clone()),

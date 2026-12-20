@@ -3034,6 +3034,9 @@ async fn window_control(
     };
     match action.as_str() {
       "start_dragging" => {
+        #[cfg(windows)]
+        platform::start_windows_window_dragging(&win);
+        #[cfg(not(windows))]
         win.start_dragging().map_err(|e| format!("窗口拖拽失败: {e}"))?;
       }
       "minimize" => {

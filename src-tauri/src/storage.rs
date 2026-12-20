@@ -227,11 +227,11 @@ pub const MAX_UI_ZOOM_PERCENT: u16 = 150;
 pub const MIN_WARM_DESKTOP_VIEWS: u8 = 2;
 pub const MAX_WARM_DESKTOP_VIEWS_LIMIT: u8 = 24;
 #[cfg(windows)]
-pub const DEFAULT_WARM_DESKTOP_VIEWS: u8 = 4;
+pub const DEFAULT_WARM_DESKTOP_VIEWS: u8 = 12;
 #[cfg(not(windows))]
 pub const DEFAULT_WARM_DESKTOP_VIEWS: u8 = 10;
 #[cfg(windows)]
-pub const DEFAULT_IDLE_RECLAIM_MINS: u16 = 10;
+pub const DEFAULT_IDLE_RECLAIM_MINS: u16 = 30;
 #[cfg(not(windows))]
 pub const DEFAULT_IDLE_RECLAIM_MINS: u16 = 30;
 pub const MAX_IDLE_RECLAIM_MINS: u16 = 180;
@@ -2278,6 +2278,17 @@ fn migrate_from_value(root: impl std::borrow::Borrow<Value>) -> Result<(Accounts
       .and_then(|v| v.as_u64())
     {
       settings.idle_reclaim_mins = normalize_idle_reclaim_mins(reclaim_mins.min(u16::MAX as u64) as u16);
+    }
+    // 旧版 Windows 默认（保活 4 个 / 10 分钟回收）在多账号切换时会频繁冷加载白屏与频闪，
+    // 0.9.29 起默认调回 12 个 / 30 分钟；仍沿用旧默认值的配置随升级一起调整。
+    #[cfg(windows)]
+    {
+      if settings.max_warm_desktop_views == 4 {
+        settings.max_warm_desktop_views = DEFAULT_WARM_DESKTOP_VIEWS;
+      }
+      if settings.idle_reclaim_mins == 10 {
+        settings.idle_reclaim_mins = DEFAULT_IDLE_RECLAIM_MINS;
+      }
     }
     if let Some(interval) = settings_obj
       .get("silentSyncIntervalMins")

@@ -787,10 +787,17 @@ pub async fn fetch_gateway_creds(
   let mut leased: Option<(String, String, String)> = None;
   let mut fatal_status: Option<String> = None;
   let mut last_lease_err: Option<String> = None;
-  let deadline = tokio::time::Instant::now() + Duration::from_secs(50);
+  // 并发派单时 Meta 侧 VM 冷启动/排队分配可能明显超过 50s，等待时限默认放宽到 120s
+  // （MUSE_VM_WAIT_SECS 可调，30~300s）；等待期间任务还没提交，超时只会回退不会重复发送。
+  let wait_secs = std::env::var("MUSE_VM_WAIT_SECS")
+    .ok()
+    .and_then(|v| v.trim().parse::<u64>().ok())
+    .map(|v| v.clamp(30, 300))
+    .unwrap_or(120);
+  let deadline = tokio::time::Instant::now() + Duration::from_secs(wait_secs);
   let mut consecutive_net_errs = 0usize;
 
-  'wake_loop: for round in 0..14usize {
+  'wake_loop: for round in 0..60usize {
     let rem_secs = deadline
       .saturating_duration_since(tokio::time::Instant::now())
       .as_secs();
@@ -877,12 +884,14 @@ pub async fn fetch_gateway_creds(
       }
     }
 
-    if round < 13 {
+    if round < 59 {
       let rem = deadline.saturating_duration_since(tokio::time::Instant::now());
       if rem <= Duration::from_millis(200) {
         break 'wake_loop;
       }
-      tokio::time::sleep(rem.min(Duration::from_millis(1800))).await;
+      // 加随机抖动，避免同时派单的多个账号按同一节拍反复 wake / lease-vm
+      let jitter = Duration::from_millis(rand::random::<u64>() % 600);
+      tokio::time::sleep((Duration::from_millis(1500) + jitter).min(rem)).await;
     }
   }
 
