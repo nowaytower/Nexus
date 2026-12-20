@@ -3886,13 +3886,13 @@ impl SessionManager {
               });
               #[cfg(target_os = "macos")]
               platform::apply_macos_webview_bottom_corners(&acc_wv, 19.0);
-              #[cfg(windows)]
-              platform::set_windows_webview_memory_usage_low(&acc_wv, false);
             }
             // bounds 没变化时也要确保激活页处于显示/解冻状态，再抬到最上层，
             // 避免被 park/hide 过的 webview 残留隐藏或冻结而出现整块白屏；
             // 已处于最前/解冻状态时不再重复 show/raise，避免周期刷新触发布局时闪烁。
             if locked.take_z_state_change(&active_label, true) {
+              #[cfg(windows)]
+              platform::set_windows_webview_memory_usage_low(&acc_wv, false);
               let _ = acc_wv.show();
               Self::set_right_webview_input_frozen(&acc_wv, false);
               platform::raise_desktop_webview_to_front(&acc_wv);
@@ -3987,24 +3987,14 @@ impl SessionManager {
 
     #[cfg(windows)]
     {
-      let stage_w = right_phys.max(1);
-      let stage_h = wv_height_phys.max(1);
-      let park_rect = (left_phys as i32, top_phys as i32, stage_w, stage_h);
       for label in labels_to_park_offscreen {
         if let Some(wv) = app.get_webview(&label) {
-          // 关键顺序：先把停靠页压到底层并冻结，再设置舞台矩形。
-          // 新建/预热的 WebView2 刚创建时在最顶层，若先 set_bounds 到舞台区域再 lower，
-          // 会在中间那一帧露出未绘制的全黑/全白块（录屏里 6.23s 的黑色矩形闪帧就是这个）。
+          // 停靠页只需压到底层 + 冻结，**不要**在每次窗口 Resized 时给它 set_bounds：
+          // 最大化/还原动画会触发多次 Resized，逐个调整 10+ 个隐藏 WebView2 的尺寸
+          // 会卡住 DWM 合成，出现整块黑/白闪帧；等它下次被激活时再按新 rect 设尺寸即可。
           if locked.take_z_state_change(&label, false) {
             platform::lower_windows_webview_to_bottom(&wv);
             Self::set_right_webview_input_frozen(&wv, true);
-          }
-          if locked.should_apply_webview_bounds(&label, park_rect) {
-            let _ = wv.set_bounds(tauri::Rect {
-              position: tauri::PhysicalPosition::new(park_rect.0, park_rect.1).into(),
-              size: tauri::PhysicalSize::new(park_rect.2, park_rect.3).into(),
-            });
-            let _ = wv.show();
           }
         }
       }

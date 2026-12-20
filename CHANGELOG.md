@@ -2,6 +2,14 @@
 
 本文件记录中文版本更新说明；GitHub Release 的更新日志会自动读取对应版本段落（见 `scripts/make-release-manifest.mjs`）。
 
+## 0.9.35
+
+### Windows 最大化/还原窗口时黑块、白块与整窗频闪修复
+- 根因：最大化/还原动画会连续触发高频 `Resized` 事件，旧逻辑每次都对暖池里 10+ 个停靠在底层的 WebView2 逐个 `set_bounds` 调整到舞台尺寸，并重复调用 DWM 圆角设置与前端 `dataset.maximized` eval，叠加拖垮 DWM 合成，出现整块黑/白闪帧、桌面一帧变黑
+- 停靠/隐藏的账号 WebView 不再随窗口 Resized 调整尺寸：只保留下层 z 序与输入冻结，等它下次被激活时再按新尺寸 set_bounds；活跃页与 manager 正常跟随窗口
+- `Resized` 处理加 32ms 防抖合并连续事件；`DwmSetWindowAttribute` 圆角与 `dataset.maximized` 切换只在最大化状态真正变化时执行（用 AtomicU8 记录上次状态），不再每帧重设
+- 激活页的 WebView2 内存目标恢复（SetMemoryUsageTargetLevel normal）从每次 resize 移到真正切到前台时，减少窗口动画期间的无谓调用
+
 ## 0.9.34
 
 ### Windows 最大化后单击不再误还原

@@ -3642,6 +3642,7 @@ pub fn run() {
         let app_for_resize = app.handle().clone();
         let mgr_for_resize = Arc::clone(&session_mgr);
         let resize_seq = Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let last_max_state = Arc::new(std::sync::atomic::AtomicU8::new(2));
         main_window.on_window_event(move |event| match event {
           tauri::WindowEvent::Resized(_)
           | tauri::WindowEvent::ScaleFactorChanged { .. } => {
@@ -3652,15 +3653,21 @@ pub fn run() {
             }
             #[cfg(windows)]
             if let Some(win) = app_for_resize.get_window("main") {
-              platform::apply_windows_main_window_rounded_corners(&win, 20.0);
+              // 最大化/还原动画会连续触发多次 Resized：只有最大化状态真正变化时才
+              // 调 DwmSetWindowAttribute 与 eval 改前端 dataset，避免每帧触发整窗重绘/闪屏。
               let maximized = win.is_maximized().unwrap_or(false);
-              if let Some(mgr_wv) = app_for_resize.get_webview("manager") {
-                let js = if maximized {
-                  "document.documentElement.dataset.maximized='true';"
-                } else {
-                  "delete document.documentElement.dataset.maximized;"
-                };
-                let _ = mgr_wv.eval(js);
+              let now_state: u8 = if maximized { 1 } else { 0 };
+              let prev_state = last_max_state.swap(now_state, Ordering::SeqCst);
+              if prev_state != now_state {
+                platform::apply_windows_main_window_rounded_corners(&win, 20.0);
+                if let Some(mgr_wv) = app_for_resize.get_webview("manager") {
+                  let js = if maximized {
+                    "document.documentElement.dataset.maximized='true';"
+                  } else {
+                    "delete document.documentElement.dataset.maximized;"
+                  };
+                  let _ = mgr_wv.eval(js);
+                }
               }
             }
             let seq = resize_seq.fetch_add(1, Ordering::SeqCst).wrapping_add(1);
@@ -3668,7 +3675,8 @@ pub fn run() {
             let app_inner = app_for_resize.clone();
             let mgr_inner = Arc::clone(&mgr_for_resize);
             tauri::async_runtime::spawn(async move {
-              tokio::time::sleep(std::time::Duration::from_millis(16)).await;
+              // 32ms 防抖：最大化/还原或连续拖动边框时合并高频 Resized，只在尺寸稳定后布局一次
+              tokio::time::sleep(std::time::Duration::from_millis(32)).await;
               if seq_ref.load(Ordering::SeqCst) == seq {
                 mgr_inner.recompute_desktop_bounds(&app_inner).await;
               }
