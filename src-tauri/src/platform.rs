@@ -1928,7 +1928,7 @@ pub fn start_windows_window_dragging(window: &tauri::Window) {
   let Ok(hwnd_raw) = window.hwnd() else {
     return;
   };
-  let raw = hwnd_raw.0;
+  let raw = hwnd_raw.0 as usize;
   // 不再依赖 tao 的 start_dragging / 系统标题栏移动循环（tao 的 dragging 状态锁与
   // WM_NCLBUTTONDOWN 在多层子 WebView 下经常不生效）；直接后台线程按光标位置移动窗口。
   std::thread::spawn(move || unsafe {
@@ -1939,7 +1939,7 @@ pub fn start_windows_window_dragging(window: &tauri::Window) {
       SWP_NOSIZE, SWP_NOZORDER, SW_RESTORE,
     };
 
-    let hwnd = HWND(raw);
+    let hwnd = HWND(raw as *mut std::ffi::c_void);
     if hwnd.is_invalid() {
       return;
     }
