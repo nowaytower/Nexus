@@ -2217,6 +2217,19 @@ const syncingMsgIds = new Set<string>();
 
 const THEME_STORAGE_KEY = "maam_theme_mode";
 const systemDarkQuery = window.matchMedia("(prefers-color-scheme: dark)");
+type PaletteMode = "classic" | "morandi";
+const PALETTE_STORAGE_KEY = "maam_palette_v1";
+function loadSavedPaletteMode(): PaletteMode {
+  try {
+    const raw = localStorage.getItem(PALETTE_STORAGE_KEY);
+    if (raw === "classic" || raw === "morandi") return raw;
+  } catch {
+    // ignore storage errors
+  }
+  return "classic";
+}
+let paletteMode: PaletteMode = loadSavedPaletteMode();
+
 let themeMode: ThemeMode = loadSavedThemeMode();
 let nativeLanguageUpdate = Promise.resolve();
 
@@ -2251,6 +2264,7 @@ function effectiveTheme(): "light" | "dark" {
 function applyTheme(): void {
   const effective = effectiveTheme();
   document.documentElement.dataset.theme = effective;
+  document.documentElement.dataset.palette = paletteMode;
   void invoke("set_app_theme", {
     mode: themeMode,
     effectiveDark: effective === "dark",
@@ -2291,7 +2305,28 @@ const ACCENT_PRESETS: Array<{ label: string; color: string }> = [
   { label: "暖橙", color: "#ea580c" },
   { label: "玫红", color: "#db2777" },
   { label: "岩灰", color: "#475569" },
+  { label: "雾青（莫兰迪）", color: "#7c94a0" },
+  { label: "豆沙（莫兰迪）", color: "#b08d84" },
+  { label: "鼠尾草（莫兰迪）", color: "#8a9a8b" },
 ];
+
+function setPaletteMode(next: PaletteMode): void {
+  if (paletteMode === next) return;
+  paletteMode = next;
+  try {
+    localStorage.setItem(PALETTE_STORAGE_KEY, next);
+  } catch {
+    // ignore storage errors
+  }
+  document.documentElement.dataset.palette = next;
+  const morandiAccents = new Set(["#7c94a0", "#b08d84", "#8a9a8b"]);
+  if (next === "morandi") {
+    updateAppearanceConfig({ accent: "#7c94a0" }, false);
+  } else if (morandiAccents.has(appearanceConfig.accent.toLowerCase())) {
+    updateAppearanceConfig({ accent: DEFAULT_APPEARANCE.accent }, false);
+  }
+  if (snapshot) rerenderPreservingScroll();
+}
 
 const DEFAULT_APPEARANCE: AppearanceConfig = {
   accent: "#4f46e5",
@@ -9292,6 +9327,16 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
       </div>
       <div class="appearance-section">
         <div>
+          <div class="appearance-title">${tHtml("配色风格")}</div>
+          <div class="appearance-sub">${tHtml("莫兰迪：低饱和暖灰画布 + 雾青强调色，整体更柔和耐看")}</div>
+        </div>
+        <div class="appearance-seg" role="group">
+          <button class="appearance-seg-btn ${paletteMode === "classic" ? "active" : ""}" data-appearance-palette="classic" type="button">${tHtml("经典")}</button>
+          <button class="appearance-seg-btn ${paletteMode === "morandi" ? "active" : ""}" data-appearance-palette="morandi" type="button">${tHtml("莫兰迪")}</button>
+        </div>
+      </div>
+      <div class="appearance-section">
+        <div>
           <div class="appearance-title">${tHtml("强调色")}</div>
           <div class="appearance-sub">${tHtml("仅作用于按钮、气泡与选中状态，不改变背景画布")}</div>
         </div>
@@ -15321,7 +15366,6 @@ function renderGroupRoundStatusBarHtml(state: ManagerSnapshot, group: GroupChatR
         ${chipsHtml}
         ${overflow > 0 ? `<span class="group-round-more">+${overflow}</span>` : ""}
       </div>
-      ${quickStop ? `<div class="group-round-ops">${quickStop}</div>` : ""}
     </div>
   `;
 }
@@ -27284,6 +27328,12 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       } catch {}
       applyTheme();
       rerenderPreservingScroll();
+    });
+  });
+  document.querySelectorAll<HTMLButtonElement>("[data-appearance-palette]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const p = btn.dataset.appearancePalette as PaletteMode | undefined;
+      if (p) setPaletteMode(p);
     });
   });
   document.querySelectorAll<HTMLButtonElement>("[data-appearance-accent]").forEach((btn) => {

@@ -18342,3 +18342,319 @@ html[data-platform="windows"] .desktop-shell.wx-desktop {
 :root[data-theme="dark"][data-platform="windows"] .desktop-shell.wx-desktop {
   background: var(--maam-bg, #14171f) !important;
 }
+
+/* ==========================================================================
+   v0.9.33 群聊对齐修复 + 莫兰迪配色 + 视觉精修
+   ========================================================================== */
+
+/* 1. 群聊「本轮状态」：标签与胶囊首行齐平，胶囊固定高度，换行后仍整齐 */
+.desktop-shell.wx-desktop .group-round-status-bar:not(.compact) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  column-gap: 10px;
+  row-gap: 0;
+  padding: 4px 2px 6px;
+}
+.desktop-shell.wx-desktop .group-round-status-bar:not(.compact) .group-round-label {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  line-height: 24px;
+  white-space: nowrap;
+}
+.desktop-shell.wx-desktop .group-round-status-bar:not(.compact) .group-round-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: initial;
+}
+.desktop-shell.wx-desktop .group-round-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+  background: var(--maam-subtle);
+  border: 1px solid var(--maam-border);
+  color: var(--maam-text-secondary);
+}
+.desktop-shell.wx-desktop .group-round-chip .group-round-name {
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.desktop-shell.wx-desktop .group-round-chip.active {
+  border-color: var(--maam-accent-border);
+  background: var(--maam-accent-soft);
+  color: var(--maam-text);
+}
+.desktop-shell.wx-desktop .group-round-chip.active .group-round-badge {
+  color: var(--maam-accent);
+}
+.desktop-shell.wx-desktop .group-round-chip.done .group-round-badge {
+  color: var(--online, #16a34a);
+}
+.desktop-shell.wx-desktop .group-round-chip.warn {
+  border-color: var(--warn-border, #fcd34d);
+}
+.desktop-shell.wx-desktop .group-round-chip.err {
+  border-color: color-mix(in srgb, var(--danger, #dc2626) 45%, transparent);
+}
+
+/* 2. 群聊工具栏 & 输入区：统一基线，发送按钮与输入栏贴合在同一容器 */
+.desktop-shell.wx-desktop .wx-composer-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 10px;
+  flex-wrap: wrap;
+  min-height: 30px;
+}
+.desktop-shell.wx-desktop .wx-composer-toolbar .wx-toolbar-left {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.desktop-shell.wx-desktop .wx-composer-toolbar .wx-toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  flex: 0 0 auto;
+}
+.desktop-shell.wx-desktop .wx-composer-toolbar .wx-toolbar-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 10px;
+  line-height: 1;
+  border-radius: 8px;
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.desktop-shell.wx-desktop .wx-composer-toolbar .workflow-mode-group.compact {
+  height: 26px;
+  padding: 2px;
+  border-radius: 8px;
+  gap: 2px;
+}
+.desktop-shell.wx-desktop .wx-composer-toolbar .workflow-mode-group.compact .workflow-mode-btn {
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 6px;
+  font-size: 11px;
+}
+.desktop-shell.wx-desktop .group-composer {
+  gap: 8px !important;
+}
+.desktop-shell.wx-desktop .wx-group-composer .group-input-wrap {
+  width: 100%;
+}
+.desktop-shell.wx-desktop .wx-group-composer .group-input-row {
+  display: flex;
+  align-items: center !important;
+  gap: 6px !important;
+  width: 100%;
+  min-height: 46px !important;
+  padding: 6px 8px !important;
+  border: 1px solid var(--maam-border-strong) !important;
+  border-radius: 12px !important;
+  background: var(--maam-surface) !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04) !important;
+}
+.desktop-shell.wx-desktop .wx-group-composer .group-input-row:focus-within {
+  border-color: var(--maam-accent) !important;
+  box-shadow: 0 0 0 2px var(--maam-accent-soft) !important;
+}
+.desktop-shell.wx-desktop .wx-group-composer .group-input-row .composer-input-box {
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  padding: 0 2px !important;
+}
+.desktop-shell.wx-desktop .wx-group-composer .group-input-row .group-chat-input {
+  min-height: 34px !important;
+  padding: 7px 6px !important;
+  line-height: 1.5 !important;
+  font-size: 12.5px !important;
+}
+.desktop-shell.wx-desktop .wx-group-composer .group-input-row .direct-attach-btn {
+  flex: 0 0 32px !important;
+  width: 32px !important;
+  height: 32px !important;
+  min-width: 32px !important;
+  align-self: center !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px !important;
+}
+.desktop-shell.wx-desktop .wx-group-composer .group-input-row .group-send-btn,
+.desktop-shell.wx-desktop .wx-group-composer .group-send-btn {
+  flex: 0 0 auto !important;
+  align-self: center !important;
+  height: 34px !important;
+  min-width: 64px !important;
+  padding: 0 16px !important;
+  margin: 0 !important;
+  border-radius: 9px !important;
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.02em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* 3. 莫兰迪色系：低饱和暖灰画布 + 雾青强调色 */
+:root[data-palette="morandi"] {
+  --maam-rail: #ece7e0;
+  --maam-list: #f7f3ee;
+  --maam-surface: #fcfaf7;
+  --maam-subtle: #f1ece5;
+  --maam-hover: #e7e0d7;
+  --maam-border: #ded6cb;
+  --maam-border-strong: #cdc2b5;
+  --maam-text: #3e3a35;
+  --maam-text-secondary: #6b6259;
+  --maam-text-muted: #9c9287;
+  --maam-accent: var(--primary, #7c94a0);
+  --maam-accent-soft: rgba(124, 148, 160, 0.14);
+  --maam-accent-border: #c3d0d6;
+  --maam-mask: rgba(50, 44, 36, 0.32);
+  --rail-bg: #ece7e0;
+  --rail-hover: #e7e0d7;
+  --rail-active: #dfe7e8;
+  --list-bg: #f7f3ee;
+  --stage-bg: #fcfaf7;
+  --card-hover: #f1ece5;
+  --card-active: #e6eef0;
+  --card-active-border: #c3d0d6;
+  --border: #ded6cb;
+  --border-strong: #cdc2b5;
+  --text-main: #3e3a35;
+  --text-sub: #6b6259;
+  --text-muted: #9c9287;
+  --primary: #7c94a0;
+  --primary-hover: #6b8492;
+  --primary-soft: rgba(124, 148, 160, 0.16);
+  --online: #8fa68e;
+  --danger: #c08a80;
+  --danger-hover: #b0766c;
+  --danger-soft: rgba(192, 138, 128, 0.12);
+  --warn-bg: #f5efe3;
+  --warn-border: #dcc9a6;
+  --warn-text: #8a6d46;
+  --accent: #7c94a0;
+  --bg: #fcfaf7;
+  --bg-soft: #ece7e0;
+  --surface: #fcfaf7;
+  --card-bg: #fcfaf7;
+  --panel-bg: #fcfaf7;
+  --text: #3e3a35;
+  --wx-input-bg: #f1ece5;
+  --wx-border: #ded6cb;
+  --wx-text: #3e3a35;
+  --lg-lens-bg: #fcfaf7;
+}
+:root[data-palette="morandi"][data-theme="dark"] {
+  --maam-rail: #262522;
+  --maam-list: #2c2a27;
+  --maam-surface: #33302c;
+  --maam-subtle: #3a3732;
+  --maam-hover: #433f39;
+  --maam-border: #4c4740;
+  --maam-border-strong: #5c554c;
+  --maam-text: #efeae2;
+  --maam-text-secondary: #cfc7bb;
+  --maam-text-muted: #9c9387;
+  --maam-accent: var(--primary, #93a9b3);
+  --maam-accent-soft: rgba(147, 169, 179, 0.2);
+  --maam-accent-border: #54646d;
+  --maam-mask: rgba(15, 13, 11, 0.58);
+  --rail-bg: #262522;
+  --rail-hover: #342f2a;
+  --rail-active: #3a464c;
+  --list-bg: #2c2a27;
+  --stage-bg: #33302c;
+  --card-hover: #3f3b35;
+  --card-active: #3d4a50;
+  --card-active-border: #54646d;
+  --border: #4c4740;
+  --border-strong: #5c554c;
+  --text-main: #efeae2;
+  --text-sub: #cfc7bb;
+  --text-muted: #9c9387;
+  --primary: #93a9b3;
+  --primary-hover: #8099a5;
+  --primary-soft: rgba(147, 169, 179, 0.22);
+  --online: #94ae93;
+  --danger: #d49b92;
+  --danger-hover: #c98a80;
+  --danger-soft: rgba(212, 155, 146, 0.16);
+  --warn-bg: rgba(201, 169, 124, 0.14);
+  --warn-border: rgba(201, 169, 124, 0.35);
+  --warn-text: #e3c79a;
+  --accent: #93a9b3;
+  --bg: #33302c;
+  --bg-soft: #262522;
+  --surface: #33302c;
+  --card-bg: #33302c;
+  --panel-bg: #33302c;
+  --text: #efeae2;
+  --wx-input-bg: #3a3732;
+  --wx-border: #4c4740;
+  --wx-text: #efeae2;
+  --lg-lens-bg: #33302c;
+}
+
+/* 莫兰迪下的气泡/选中态收敛为暖灰雾色 */
+:root[data-palette="morandi"] .desktop-shell.wx-desktop .group-bubble.assistant {
+  background: var(--maam-list) !important;
+  border-color: var(--maam-border) !important;
+  color: var(--maam-text) !important;
+}
+:root[data-palette="morandi"] .desktop-shell.wx-desktop .group-bubble.user {
+  background: var(--maam-accent-soft) !important;
+  border-color: var(--maam-accent-border) !important;
+  color: var(--maam-text) !important;
+}
+:root[data-palette="morandi"] .desktop-shell.wx-desktop .wx-chat-row.active {
+  background: var(--maam-accent-soft) !important;
+}
+:root[data-palette="morandi"] ::selection {
+  background: rgba(124, 148, 160, 0.28);
+}
+
+/* 莫兰迪下模式切换按钮统一层级（未选中透明，选中为雾色浅底） */
+:root[data-palette="morandi"] .desktop-shell.wx-desktop .workflow-mode-group.compact .workflow-mode-btn,
+:root[data-palette="morandi"] .desktop-shell.wx-desktop .workflow-mode-group:not(.compact) .workflow-mode-btn {
+  background: transparent !important;
+  border-color: transparent !important;
+  color: var(--maam-text-secondary) !important;
+  box-shadow: none !important;
+}
+:root[data-palette="morandi"] .desktop-shell.wx-desktop .workflow-mode-group.compact .workflow-mode-btn.active,
+:root[data-palette="morandi"] .desktop-shell.wx-desktop .workflow-mode-group:not(.compact) .workflow-mode-btn.active {
+  background: var(--maam-accent-soft) !important;
+  color: var(--maam-accent) !important;
+  font-weight: 600 !important;
+}
+:root[data-palette="morandi"][data-theme="dark"] .desktop-shell.wx-desktop .group-chat-input::placeholder {
+  color: #aaa094 !important;
+}
