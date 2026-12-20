@@ -1943,8 +1943,36 @@ pub fn start_windows_window_dragging(window: &tauri::Window) {
     if hwnd.is_invalid() {
       return;
     }
-    // 最大化状态先还原，再跟随鼠标拖动
+    let mut cursor = POINT::default();
+    if GetCursorPos(&mut cursor).is_err() {
+      return;
+    }
+    let mut rect = RECT::default();
     if IsZoomed(hwnd).as_bool() {
+      // 最大化时不立即还原：单击（没有拖动）什么都不做，必须再次双击才还原；
+      // 只有按住后真的移动超过阈值，才还原为窗口并贴到光标下继续拖。
+      let start_x = cursor.x;
+      let start_y = cursor.y;
+      loop {
+        let state = GetAsyncKeyState(VK_LBUTTON.0 as i32);
+        if (state as u16 & 0x8000) == 0 {
+          return;
+        }
+        let mut now = POINT::default();
+        if GetCursorPos(&mut now).is_ok()
+          && ((now.x - start_x).abs() > 4 || (now.y - start_y).abs() > 4)
+        {
+          cursor = now;
+          break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(8));
+      }
+      let mut zoom_rect = RECT::default();
+      let _ = GetWindowRect(hwnd, &mut zoom_rect);
+      let z_w = (zoom_rect.right - zoom_rect.left).max(1) as f64;
+      let z_h = (zoom_rect.bottom - zoom_rect.top).max(1) as f64;
+      let frac_x = ((start_x - zoom_rect.left) as f64 / z_w).clamp(0.05, 0.95);
+      let frac_y = ((start_y - zoom_rect.top) as f64 / z_h).clamp(0.0, 0.5);
       let _ = ShowWindow(hwnd, SW_RESTORE);
       for _ in 0..25 {
         std::thread::sleep(std::time::Duration::from_millis(10));
@@ -1952,13 +1980,30 @@ pub fn start_windows_window_dragging(window: &tauri::Window) {
           break;
         }
       }
-    }
-    let mut cursor = POINT::default();
-    if GetCursorPos(&mut cursor).is_err() {
-      return;
-    }
-    let mut rect = RECT::default();
-    if GetWindowRect(hwnd, &mut rect).is_err() {
+      let mut restored = RECT::default();
+      if GetWindowRect(hwnd, &mut restored).is_err() {
+        return;
+      }
+      let nw = (restored.right - restored.left).max(1) as f64;
+      let nh = (restored.bottom - restored.top).max(1) as f64;
+      let nx = cursor.x - (nw * frac_x) as i32;
+      let ny = cursor.y - (nh * frac_y) as i32;
+      let _ = SetWindowPos(
+        hwnd,
+        None,
+        nx,
+        ny,
+        0,
+        0,
+        SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+      );
+      rect = RECT {
+        left: nx,
+        top: ny,
+        right: nx + nw as i32,
+        bottom: ny + nh as i32,
+      };
+    } else if GetWindowRect(hwnd, &mut rect).is_err() {
       return;
     }
     let grab_dx = cursor.x - rect.left;
