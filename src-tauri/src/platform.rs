@@ -1928,26 +1928,69 @@ pub fn start_windows_window_dragging(window: &tauri::Window) {
   let Ok(hwnd_raw) = window.hwnd() else {
     return;
   };
-  unsafe {
-    use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
-    use windows::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture;
+  let raw = hwnd_raw.0;
+  // 不再依赖 tao 的 start_dragging / 系统标题栏移动循环（tao 的 dragging 状态锁与
+  // WM_NCLBUTTONDOWN 在多层子 WebView 下经常不生效）；直接后台线程按光标位置移动窗口。
+  std::thread::spawn(move || unsafe {
+    use windows::Win32::Foundation::{HWND, POINT, RECT};
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
     use windows::Win32::UI::WindowsAndMessaging::{
-      GetCursorPos, PostMessageW, SetForegroundWindow, HTCAPTION, WM_NCLBUTTONDOWN,
+      GetCursorPos, GetWindowRect, IsZoomed, SetWindowPos, ShowWindow, SWP_NOACTIVATE,
+      SWP_NOSIZE, SWP_NOZORDER, SW_RESTORE,
     };
 
-    let hwnd = HWND(hwnd_raw.0);
+    let hwnd = HWND(raw);
     if hwnd.is_invalid() {
       return;
     }
-    let _ = SetForegroundWindow(hwnd);
-    let mut pt = POINT::default();
-    let _ = GetCursorPos(&mut pt);
-    let lparam = LPARAM(
-      (((pt.x as i16 as u16) as u32) | (((pt.y as i16 as u16) as u32) << 16)) as isize,
-    );
-    let _ = ReleaseCapture();
-    let _ = PostMessageW(Some(hwnd), WM_NCLBUTTONDOWN, WPARAM(HTCAPTION as usize), lparam);
-  }
+    // 最大化状态先还原，再跟随鼠标拖动
+    if IsZoomed(hwnd).as_bool() {
+      let _ = ShowWindow(hwnd, SW_RESTORE);
+      for _ in 0..25 {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        if !IsZoomed(hwnd).as_bool() {
+          break;
+        }
+      }
+    }
+    let mut cursor = POINT::default();
+    if GetCursorPos(&mut cursor).is_err() {
+      return;
+    }
+    let mut rect = RECT::default();
+    if GetWindowRect(hwnd, &mut rect).is_err() {
+      return;
+    }
+    let grab_dx = cursor.x - rect.left;
+    let grab_dy = cursor.y - rect.top;
+    let mut last_x = rect.left;
+    let mut last_y = rect.top;
+    loop {
+      let state = GetAsyncKeyState(VK_LBUTTON.0 as i32);
+      if (state as u16 & 0x8000) == 0 {
+        break;
+      }
+      let mut pt = POINT::default();
+      if GetCursorPos(&mut pt).is_ok() {
+        let nx = pt.x - grab_dx;
+        let ny = pt.y - grab_dy;
+        if nx != last_x || ny != last_y {
+          let _ = SetWindowPos(
+            hwnd,
+            None,
+            nx,
+            ny,
+            0,
+            0,
+            SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+          );
+          last_x = nx;
+          last_y = ny;
+        }
+      }
+      std::thread::sleep(std::time::Duration::from_millis(8));
+    }
+  });
 }
 
 #[cfg(windows)]

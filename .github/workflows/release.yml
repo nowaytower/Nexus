@@ -179,8 +179,8 @@ jobs:
           foreach ($f in $exes) { Copy-Item $f.FullName (Join-Path $stage $f.Name) -Force }
           Set-Content -Path (Join-Path $stage "portable.txt") -Value "" -NoNewline -Encoding ASCII
           $readme = @"
-          灵枢 Windows 绿色便携版（v0.9.6）
-          1. 解压整个文件夹后运行 multi-agent-account-manager.exe。
+          灵枢 Windows 绿色便携版
+          1. 解压整个文件夹后运行 Nexus.exe（从旧版升级时请删除旧的 multi-agent-account-manager.exe，数据不受影响）。
           2. 数据默认保存在本目录 DiehaoData\ 下。
           3. 想继续使用旧版 %APPDATA%\com.ldjx.accountmanager\ 数据：关闭旧版后把该目录内容复制到本目录 DiehaoData\；
              或把旧目录完整路径写入 portable.txt（例如 C:\Users\你的用户名\AppData\Roaming\com.ldjx.accountmanager）。

@@ -18484,6 +18484,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       if (ev.detail === 2) {
         void invoke("window_control", { action: "toggle_maximize" }).catch(() => {});
       } else {
+        ev.preventDefault();
         void invoke("window_control", { action: "start_dragging" }).catch(() => {});
       }
     });
@@ -27689,7 +27690,7 @@ function handleManagerSnapshotPatch(patch: ManagerSnapshotPatch): void {
 async function bootstrap(): Promise<void> {
   try {
   if (typeof window !== "undefined" && !(window as unknown as Record<string, unknown>).__TAURI_INTERNALS__) {
-    renderFatalBootstrapError("未检测到灵枢桌面端运行环境（window.__TAURI_INTERNALS__ 不存在）。请确认通过安装后的灵枢程序或便携版 multi-agent-account-manager.exe 启动，不要直接在浏览器中打开页面。");
+    renderFatalBootstrapError("未检测到灵枢桌面端运行环境（window.__TAURI_INTERNALS__ 不存在）。请确认通过安装后的灵枢程序或便携版 Nexus.exe 启动，不要直接在浏览器中打开页面。");
     return;
   }
   document.addEventListener(

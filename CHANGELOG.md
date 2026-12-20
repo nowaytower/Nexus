@@ -2,6 +2,14 @@
 
 本文件记录中文版本更新说明；GitHub Release 的更新日志会自动读取对应版本段落（见 `scripts/make-release-manifest.mjs`）。
 
+## 0.9.30
+
+### Windows 窗口拖动修复与主程序更名为 Nexus.exe
+- 彻底重写 Windows 窗口拖动：不再向系统发送 `WM_NCLBUTTONDOWN(HTCAPTION)`（0.9.29 在多层子 WebView / 无边框窗口下不生效），改为后台线程按 `GetCursorPos` + `GetAsyncKeyState(VK_LBUTTON)` 实时调用 `SetWindowPos` 移动主窗口；最大化时先还原再拖动；拖拽区域鼠标按下时调用 `preventDefault()` 避免选中文本干扰
+- 构建产物主程序名由 `multi-agent-account-manager.exe` 改为 `Nexus.exe`（`Cargo.toml` 增加 `[[bin]] name = "Nexus"`，`tauri.conf.json` 增加 `mainBinaryName`）；安装版与绿色便携版文件名随之变化，安装器升级时会自动清理旧主程序，便携版升级请手动删除旧的 `multi-agent-account-manager.exe`
+- 便携版说明与冒烟脚本同步改为 `Nexus.exe`；启动失败提示同步更新程序名
+- 数据目录（`DiehaoData` / `%APPDATA%\com.ldjx.accountmanager`）、安装标识与协议头保持不变，升级不丢数据
+
 ## 0.9.29
 
 ### 群聊并发派单不再因 Muse VM 冷启动超时显示「发送受阻」

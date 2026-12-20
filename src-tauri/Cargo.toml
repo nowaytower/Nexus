@@ -1,9 +1,13 @@
 [package]
 name = "multi-agent-account-manager"
-version = "0.9.29"
+version = "0.9.30"
 edition = "2021"
 rust-version = "1.85"
 homepage = "https://diehao.ldjx7.qzz.io"
+
+[[bin]]
+name = "Nexus"
+path = "src/main.rs"
 
 [lib]
 name = "multi_agent_account_manager_lib"

@@ -27,7 +27,7 @@ jobs:
         shell: pwsh
         run: |
           $dir = Get-ChildItem .\portable -Directory | Select-Object -First 1
-          $exe = Join-Path $dir.FullName "multi-agent-account-manager.exe"
+          $exe = Join-Path $dir.FullName "Nexus.exe"
           if (-not (Test-Path $exe)) { throw "exe missing: $exe" }
           $p = Start-Process -FilePath $exe -WorkingDirectory $dir.FullName -PassThru
           Start-Sleep -Seconds 15
@@ -74,7 +74,7 @@ jobs:
               }
             }
           }
-          $exe = Get-ChildItem -Path $env:LOCALAPPDATA,$env:ProgramFiles,"${env:ProgramFiles(x86)}" -Filter "multi-agent-account-manager.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+          $exe = Get-ChildItem -Path $env:LOCALAPPDATA,$env:ProgramFiles,"${env:ProgramFiles(x86)}" -Filter "Nexus.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
           if (-not $exe) { throw "Installed exe not found" }
           "INSTALLED_EXE=$($exe.FullName)" | Out-String | Write-Output
           $exe.FullName | Set-Content installed-exe.txt
