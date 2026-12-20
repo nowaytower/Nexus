@@ -2,6 +2,12 @@
 
 本文件记录中文版本更新说明；GitHub Release 的更新日志会自动读取对应版本段落（见 `scripts/make-release-manifest.mjs`）。
 
+## 0.9.32
+
+### Windows 修复切换/预热时右侧舞台的一帧黑块闪烁
+- 修复停靠账号 WebView 时的 z 序与设置尺寸顺序：之前先把新建/预热（此时在最顶层）的 WebView2 `set_bounds` 到舞台矩形再 `lower_windows_webview_to_bottom`，中间会露出一帧未绘制的全黑/全白块（录屏 6.23s 的右侧黑色矩形闪帧）；现在先 `lower` + 冻结输入，再设置舞台矩形并 `show`，页面从始至终被 manager/激活页覆盖
+- 保持 0.9.31 的层级状态缓存（不再每次周期布局重复 show/raise/lower）、加载期显示加载中账号页、提交/切号后的补布局刷新
+
 ## 0.9.31
 
 ### Windows 启动/切换 Muse 对话白屏与右侧频闪修复

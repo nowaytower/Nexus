@@ -3992,16 +3992,19 @@ impl SessionManager {
       let park_rect = (left_phys as i32, top_phys as i32, stage_w, stage_h);
       for label in labels_to_park_offscreen {
         if let Some(wv) = app.get_webview(&label) {
+          // 关键顺序：先把停靠页压到底层并冻结，再设置舞台矩形。
+          // 新建/预热的 WebView2 刚创建时在最顶层，若先 set_bounds 到舞台区域再 lower，
+          // 会在中间那一帧露出未绘制的全黑/全白块（录屏里 6.23s 的黑色矩形闪帧就是这个）。
+          if locked.take_z_state_change(&label, false) {
+            platform::lower_windows_webview_to_bottom(&wv);
+            Self::set_right_webview_input_frozen(&wv, true);
+          }
           if locked.should_apply_webview_bounds(&label, park_rect) {
             let _ = wv.set_bounds(tauri::Rect {
               position: tauri::PhysicalPosition::new(park_rect.0, park_rect.1).into(),
               size: tauri::PhysicalSize::new(park_rect.2, park_rect.3).into(),
             });
-          }
-          if locked.take_z_state_change(&label, false) {
             let _ = wv.show();
-            platform::lower_windows_webview_to_bottom(&wv);
-            Self::set_right_webview_input_frozen(&wv, true);
           }
         }
       }
