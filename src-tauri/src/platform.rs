@@ -1882,6 +1882,27 @@ pub fn configure_windows_main_window_anti_flicker(window: &tauri::Window) {
             SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
           );
         }
+        // 关闭 DWM 的最大化/还原过渡动画：本窗口内容由多个子 WebView 合成，DWM 动画期间
+        // 只对顶层窗口做缩放快照，子 WebView 内容不在快照里，会出现 100ms 级“整窗消失只剩桌面”闪帧。
+        let transitions_disabled: i32 = 1;
+        let _ = windows::Win32::Graphics::Dwm::DwmSetWindowAttribute(
+          hwnd,
+          windows::Win32::Graphics::Dwm::DWMWA_TRANSITIONS_FORCEDISABLED,
+          (&transitions_disabled as *const i32).cast::<std::ffi::c_void>(),
+          std::mem::size_of::<i32>() as u32,
+        );
+        // 窗口 class 背景刷设为界面底色（#f7f9fc）：resize 瞬间 webview 尚未覆盖的区域
+        // 显示为界面同色，而不是默认的纯黑。
+        let brush = windows::Win32::Graphics::Gdi::CreateSolidBrush(
+          windows::Win32::Foundation::COLORREF(0x00FC_F9_F7),
+        );
+        if !brush.0.is_null() {
+          windows::Win32::UI::WindowsAndMessaging::SetClassLongPtrW(
+            hwnd,
+            windows::Win32::UI::WindowsAndMessaging::GCLP_HBRBACKGROUND,
+            brush.0 as isize,
+          );
+        }
       }
     }
   }
@@ -2087,6 +2108,10 @@ pub fn lower_windows_webview_to_bottom(webview: &tauri::Webview) {
 #[cfg(windows)]
 pub fn configure_windows_webview_anti_flicker(webview: &tauri::Webview) {
   let _ = webview.with_webview(|platform_wv| unsafe {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+      ICoreWebView2Controller2, COREWEBVIEW2_COLOR,
+    };
+    use windows::core::Interface;
     use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::WindowsAndMessaging::{
       GetWindowLongW, SetWindowLongW, SetWindowPos, GWL_STYLE, SWP_FRAMECHANGED, SWP_NOACTIVATE,
@@ -2110,18 +2135,9 @@ pub fn configure_windows_webview_anti_flicker(webview: &tauri::Webview) {
         );
       }
     }
-  });
-}
-
-#[cfg(windows)]
-pub fn configure_windows_account_webview_anti_flicker(webview: &tauri::Webview) {
-  configure_windows_webview_anti_flicker(webview);
-  let _ = webview.with_webview(|platform_wv| unsafe {
-    use webview2_com::Microsoft::Web::WebView2::Win32::{
-      ICoreWebView2Controller2, COREWEBVIEW2_COLOR,
-    };
-    use windows::core::Interface;
-
+    // WebView2 刚创建 / resize 扩出新区域时，控制器默认背景透明，合成器会把未绘制区域
+    // 显示成黑块或旧画面。统一设为白色（manager 与账号页都走这里），resize 瞬间只会有
+    // 一帧白色过渡，不再出现黑块。
     if let Ok(controller2) = platform_wv.controller().cast::<ICoreWebView2Controller2>() {
       let _ = controller2.SetDefaultBackgroundColor(COREWEBVIEW2_COLOR {
         A: 255,
@@ -2131,6 +2147,11 @@ pub fn configure_windows_account_webview_anti_flicker(webview: &tauri::Webview) 
       });
     }
   });
+}
+
+#[cfg(windows)]
+pub fn configure_windows_account_webview_anti_flicker(webview: &tauri::Webview) {
+  configure_windows_webview_anti_flicker(webview);
 }
 
 #[cfg(windows)]

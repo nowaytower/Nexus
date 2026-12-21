@@ -1091,6 +1091,68 @@ struct RemoteToolExecResult {
   outbound_file_size_bytes: Option<u64>,
 }
 
+/// 最近一次桌面布局计算出的“舞台矩形”参数快照。
+///
+/// 单独放在 std::sync::Mutex 里而不是 InnerState：窗口 `Resized` 回调用它**同步**把
+/// manager 与当前激活页按新窗口尺寸重排，不需要等 tokio 锁和 32ms 防抖，避免最大化 /
+/// 拖动边框的那几帧里 webview 还是旧尺寸、露出窗口底色。
+#[cfg(desktop)]
+#[derive(Clone, Default)]
+pub(crate) struct DesktopStageSync {
+  /// 当前应铺在舞台上的 webview label（已提交的激活页，或加载中的页面）。
+  pub active_label: Option<String>,
+  pub left: i32,
+  pub top: i32,
+  /// 舞台左侧 + 右侧留白 + 右侧抽屉的总物理像素宽度（新窗口宽度减去它 = 舞台宽度）。
+  pub fixed_w: u32,
+  /// 舞台上侧 + 下侧留白的总物理像素高度。
+  pub fixed_h: u32,
+}
+
+#[cfg(desktop)]
+pub(crate) fn desktop_stage_sync() -> &'static std::sync::Mutex<DesktopStageSync> {
+  static SYNC: std::sync::OnceLock<std::sync::Mutex<DesktopStageSync>> = std::sync::OnceLock::new();
+  SYNC.get_or_init(|| std::sync::Mutex::new(DesktopStageSync::default()))
+}
+
+/// 窗口 Resized 时立即（同步事件回调内）把 manager 与舞台页对齐到新的物理尺寸。
+#[cfg(windows)]
+pub(crate) fn sync_desktop_children_to_window(app: &AppHandle, phys_w: u32, phys_h: u32) {
+  if phys_w == 0 || phys_h == 0 {
+    return;
+  }
+  if let Some(mgr_wv) = app.get_webview("manager") {
+    let _ = mgr_wv.set_bounds(tauri::Rect {
+      position: tauri::PhysicalPosition::new(0, 0).into(),
+      size: tauri::PhysicalSize::new(phys_w, phys_h).into(),
+    });
+  }
+  let (label, left, top, fixed_w, fixed_h) = {
+    let sync = desktop_stage_sync()
+      .lock()
+      .unwrap_or_else(|e| e.into_inner());
+    (
+      sync.active_label.clone(),
+      sync.left,
+      sync.top,
+      sync.fixed_w,
+      sync.fixed_h,
+    )
+  };
+  let Some(label) = label else {
+    return;
+  };
+  let Some(wv) = app.get_webview(&label) else {
+    return;
+  };
+  let w = phys_w.saturating_sub(fixed_w).max(1);
+  let h = phys_h.saturating_sub(fixed_h).max(1);
+  let _ = wv.set_bounds(tauri::Rect {
+    position: tauri::PhysicalPosition::new(left, top).into(),
+    size: tauri::PhysicalSize::new(w, h).into(),
+  });
+}
+
 pub struct SessionManager {
   current_seq: Arc<AtomicU64>,
   active_view_id: Arc<AtomicU64>,
@@ -3686,6 +3748,9 @@ impl SessionManager {
       .saturating_sub(top_phys)
       .saturating_sub(bottom_inset_phys);
 
+    // 记录本帧应铺在舞台上的 webview（激活页或加载页），供 Resized 回调同步跟随窗口尺寸。
+    let mut stage_active_label: Option<String> = None;
+
     let active_committed_label = locked.active_slot.as_ref().and_then(|slot| {
       let hiding_native_stage = slot.account_key.provider_id.is_external()
         || locked
@@ -3878,6 +3943,7 @@ impl SessionManager {
             if locked.take_reset_extra_zoom(&active_label, base_zoom) {
               let _ = acc_wv.set_zoom(base_zoom);
             }
+            stage_active_label = Some(active_label.clone());
             let rect = (left_phys as i32, top_phys as i32, right_phys, wv_height_phys);
             if locked.should_apply_webview_bounds(&active_label, rect) {
               let _ = acc_wv.set_bounds(tauri::Rect {
@@ -3908,6 +3974,7 @@ impl SessionManager {
           if let Some(loading_label) =
             active_loading_label.filter(|_| right_phys > 1 && wv_height_phys > 1)
           {
+            stage_active_label = Some(loading_label.clone());
             if locked.take_reset_extra_zoom(&loading_label, base_zoom) {
               if let Some(loading_wv) = app.get_webview(&loading_label) {
                 let _ = loading_wv.set_zoom(base_zoom);
@@ -3987,14 +4054,29 @@ impl SessionManager {
 
     #[cfg(windows)]
     {
+      let stage_valid = right_phys > 1 && wv_height_phys > 1;
+      let stage_rect = (
+        left_phys as i32,
+        top_phys as i32,
+        right_phys.max(1),
+        wv_height_phys.max(1),
+      );
       for label in labels_to_park_offscreen {
         if let Some(wv) = app.get_webview(&label) {
-          // 停靠页只需压到底层 + 冻结，**不要**在每次窗口 Resized 时给它 set_bounds：
-          // 最大化/还原动画会触发多次 Resized，逐个调整 10+ 个隐藏 WebView2 的尺寸
-          // 会卡住 DWM 合成，出现整块黑/白闪帧；等它下次被激活时再按新 rect 设尺寸即可。
+          // 顺序关键：先把停靠页压到底层 + 冻结，再把它对齐到当前舞台尺寸并 show（show 不改 z 序），
+          // 否则新建/预热页仍在顶层时会闪一帧黑块。
+          // 窗口 Resized 有 32ms 静默防抖：最大化/还原/拖动结束时这里只做一次批量对齐，
+          // 此后切号目标页已经是舞台尺寸，raise 上去就是完整内容，不会出现空白/黑块过渡。
           if locked.take_z_state_change(&label, false) {
             platform::lower_windows_webview_to_bottom(&wv);
             Self::set_right_webview_input_frozen(&wv, true);
+          }
+          if stage_valid && locked.should_apply_webview_bounds(&label, stage_rect) {
+            let _ = wv.set_bounds(tauri::Rect {
+              position: tauri::PhysicalPosition::new(stage_rect.0, stage_rect.1).into(),
+              size: tauri::PhysicalSize::new(stage_rect.2, stage_rect.3).into(),
+            });
+            let _ = wv.show();
           }
         }
       }
@@ -4005,6 +4087,20 @@ impl SessionManager {
       if let Some(wv) = app.get_webview(&label) {
         let _ = wv.hide();
       }
+    }
+
+    {
+      // 更新 Resized 同步跟随用的舞台参数快照（manager 之外的舞台页矩形）。
+      let mut sync = desktop_stage_sync()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+      *sync = DesktopStageSync {
+        active_label: stage_active_label,
+        left: left_phys as i32,
+        top: top_phys as i32,
+        fixed_w: phys_size.width.saturating_sub(right_phys),
+        fixed_h: phys_size.height.saturating_sub(wv_height_phys),
+      };
     }
 
     {

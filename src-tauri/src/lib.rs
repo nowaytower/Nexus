@@ -3670,6 +3670,18 @@ pub fn run() {
                 }
               }
             }
+            #[cfg(windows)]
+            if let Some(win) = app_for_resize.get_window("main") {
+              // 同帧同步跟随：窗口一 Resized 就立刻用上次布局算出的舞台留白重排 manager 与舞台页，
+              // 不等 32ms 防抖和异步锁，避免最大化/还原/拖动边框时 webview 还是旧尺寸露出空白带。
+              if let Ok(phys) = win.inner_size() {
+                session_manager::sync_desktop_children_to_window(
+                  &app_for_resize,
+                  phys.width,
+                  phys.height,
+                );
+              }
+            }
             let seq = resize_seq.fetch_add(1, Ordering::SeqCst).wrapping_add(1);
             let seq_ref = Arc::clone(&resize_seq);
             let app_inner = app_for_resize.clone();

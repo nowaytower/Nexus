@@ -2,6 +2,15 @@
 
 本文件记录中文版本更新说明；GitHub Release 的更新日志会自动读取对应版本段落（见 `scripts/make-release-manifest.mjs`）。
 
+## 0.9.36
+
+### Windows 最大化/还原黑块与切号频闪根治
+- 关闭主窗口的 DWM 最大化/还原过渡动画（`DWMWA_TRANSITIONS_FORCEDISABLED`）：此前动画期间 DWM 只对顶层窗口做缩放快照，多个子 WebView 的内容不在快照里，录屏中每次最大化/还原都会先出现 2~3 帧“整窗消失只剩桌面”
+- 窗口 Resized 时新增**同帧同步跟随**（`sync_desktop_children_to_window`，用独立的 std 锁保存舞台留白快照）：manager 与当前激活页/加载页在 Resized 事件内立刻按新窗口尺寸 `set_bounds`，不再等 32ms 防抖和 tokio 异步锁，消除动画/拖动瞬间 webview 仍为旧尺寸露出的 L 形空白带
+- 停靠页恢复“对齐当前舞台尺寸”：32ms 静默防抖结束后统一 `set_bounds`（顺序仍为先压底层+冻结、再定位+show），此后切号目标页已是舞台尺寸，抬升即可直接显示完整内容，修复最大化后再切换账号时右侧聊天区空白/黑块一闪
+- 主窗口 class 背景刷设为界面底色 `#f7f9fc`，并为 manager 与账号 WebView2 控制器统一设置 `DefaultBackgroundColor = 白`：即使出现极短未绘制区间也只显示界面同色，不再露黑底
+- 说明：设置页的「极致低内存模式」只是前端关闭动效/光晕的 CSS 开关，与本次原生窗口/WebView2 合成链路无关
+
 ## 0.9.35
 
 ### Windows 最大化/还原窗口时黑块、白块与整窗频闪修复
