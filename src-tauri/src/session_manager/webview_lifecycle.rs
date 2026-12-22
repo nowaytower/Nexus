@@ -4600,6 +4600,8 @@ impl SessionManager {
       let mut consecutive_auth_ticks: u32 = 0;
       let mut consecutive_logged_out: u8 = 0;
       let mut consecutive_page_error: u8 = 0;
+      let mut muse_error_auto_reloads: u8 = 0;
+      let mut last_muse_error_reload_ms: u64 = 0;
       let mut stale_session_reset_done = false;
       let mut has_confirmed_auth = false;
       let mut meta_center_probed = false;
@@ -4751,6 +4753,7 @@ impl SessionManager {
           consecutive_auth_ticks = consecutive_auth_ticks.saturating_add(1);
           consecutive_logged_out = 0;
           consecutive_page_error = 0;
+          muse_error_auto_reloads = 0;
           stale_session_reset_done = false;
           if key.provider_id.is_muse() && resolved_identity.is_none() && !meta_center_probed {
             let needs_meta_probe = {
@@ -4859,6 +4862,21 @@ impl SessionManager {
         } else if !probe.page_error.is_empty() {
           consecutive_auth_ticks = 0;
           consecutive_logged_out = 0;
+          if key.provider_id.is_muse()
+            && is_visible
+            && probe.page_error.contains("页面出错")
+            && muse_error_auto_reloads < 3
+          {
+            let now_reload = crate::storage::now_ms();
+            if now_reload.saturating_sub(last_muse_error_reload_ms) >= 2_500 {
+              last_muse_error_reload_ms = now_reload;
+              muse_error_auto_reloads = muse_error_auto_reloads.saturating_add(1);
+              let _ = main_wv.eval("window.location.reload();");
+              consecutive_page_error = 0;
+              next_delay_ms = Some(if tick_count < 6 { 1_500 } else { 3_000 });
+              continue;
+            }
+          }
           consecutive_page_error = consecutive_page_error.saturating_add(1);
           if consecutive_page_error >= 2 {
             mgr

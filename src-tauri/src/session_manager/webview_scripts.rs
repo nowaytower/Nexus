@@ -2324,9 +2324,10 @@ pub(super) const IDENTITY_PROBE_JS: &str = r#"(() => {
         const label = ((el.innerText || el.getAttribute('aria-label') || '') + '').trim();
         return /^(?:重试|Try again|退出|Log out)$/i.test(label);
       });
+      const hasMuseErrorText =
+        /(?:^|\n)\s*(?:出错了|Something went wrong|Application Error|应用出错)\s*(?:\n|$)/.test(getBodyText());
       const isErrorScreen =
-        /(?:^|\n)\s*(?:出错了|Something went wrong|Application Error|应用出错)\s*(?:\n|$)/.test(getBodyText()) &&
-        hasErrorActionBtn;
+        hasMuseErrorText && (hasErrorActionBtn || (host.endsWith('muse.ai') && !hasChatComposer));
       const isDegradedMuseSettings =
         host.endsWith('muse.ai') &&
         /(?:Meta\s*账户|Meta\s*Account)/i.test(getBodyText()) &&
@@ -2337,6 +2338,9 @@ pub(super) const IDENTITY_PROBE_JS: &str = r#"(() => {
         window.__maamVerifySession(false);
       }
       if (isErrorScreen || isDegradedMuseSettings) {
+        if (host.endsWith('muse.ai') && hasMuseErrorText && !isDegradedMuseSettings) {
+          return makePageError('页面出错，请检查代理或清理重登');
+        }
         if (!ac || ac.inflight || !ac.checkedAt) {
           return makeLoading();
         }
@@ -3748,7 +3752,8 @@ pub(super) fn build_group_send_js(adapter: &SiteAdapterConfig, job_id: &str, pro
         const label = ((el.innerText || el.getAttribute('aria-label') || '') + '').trim();
         return /^(?:重试|Try again|退出|Log out)$/i.test(label);
       });
-      if (/^\/blocked\b/.test(path) || (/(?:^|\n)\s*(?:出错了|Something went wrong|Application Error|应用出错)\s*(?:\n|$)/.test(bodyTxt) && hasRetryBtn)) {
+      const hasErrorText = /(?:^|\n)\s*(?:出错了|Something went wrong|Application Error|应用出错)\s*(?:\n|$)/.test(bodyTxt);
+      if (/^\/blocked\b/.test(path) || (hasErrorText && (hasRetryBtn || host.endsWith('muse.ai')))) {
         return JSON.stringify({ ok: false, status: 'page_error', error: '该账号页面出错，请检查代理或清理重登' });
       }
       if (host.includes('hark.com')) {
