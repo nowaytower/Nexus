@@ -37,6 +37,8 @@ object AccountSessionCoordinator {
     private var pluginInitialized: Boolean = false
     private var eventChannel: Channel? = null
     private var pendingOAuthCallbackUrl: String? = null
+    private var lastDeliveredOAuthUrl: String? = null
+    private var lastDeliveredOAuthTs: Long = 0L
     private var latestSwitchSeq: Long = 0L
     private var activeSpec: AndroidAccountSessionSpec? = null
     private var committedSpec: AndroidAccountSessionSpec? = null
@@ -67,32 +69,50 @@ object AccountSessionCoordinator {
     }
 
     fun setEventChannel(context: Context, channel: Channel) {
-        val queuedUrl: String?
         synchronized(lock) {
             pluginInitialized = true
             eventChannel = channel
+        }
+        flushPendingOAuthCallback(context)
+    }
+
+    fun flushPendingOAuthCallback(context: Context) {
+        val ch: Channel
+        val queuedUrl: String
+        synchronized(lock) {
+            ch = eventChannel ?: return
             val memUrl = pendingOAuthCallbackUrl
             pendingOAuthCallbackUrl = null
-            queuedUrl = if (!memUrl.isNullOrEmpty()) memUrl else loadPendingOAuthPrefs(context)
-        }
-        if (!queuedUrl.isNullOrEmpty()) {
-            val sent = runCatching {
-                channel.send(
-                    JSObject().apply {
-                        put("kind", "oauthCallback")
-                        put("url", queuedUrl)
-                    },
-                )
-            }.isSuccess
-            if (sent) {
+            val candidate = if (!memUrl.isNullOrEmpty()) memUrl else loadPendingOAuthPrefs(context)
+            if (candidate.isNullOrEmpty()) return
+            val now = System.currentTimeMillis()
+            if (candidate == lastDeliveredOAuthUrl && now - lastDeliveredOAuthTs < 5_000L) {
                 savePendingOAuthPrefs(context, null)
-            } else {
-                synchronized(lock) {
-                    if (pendingOAuthCallbackUrl.isNullOrEmpty()) {
-                        pendingOAuthCallbackUrl = queuedUrl
-                    }
+                return
+            }
+            queuedUrl = candidate
+        }
+        val sent = runCatching {
+            ch.send(
+                JSObject().apply {
+                    put("kind", "oauthCallback")
+                    put("url", queuedUrl)
+                },
+            )
+        }.isSuccess
+        if (sent) {
+            synchronized(lock) {
+                lastDeliveredOAuthUrl = queuedUrl
+                lastDeliveredOAuthTs = System.currentTimeMillis()
+            }
+            savePendingOAuthPrefs(context, null)
+        } else {
+            synchronized(lock) {
+                if (pendingOAuthCallbackUrl.isNullOrEmpty()) {
+                    pendingOAuthCallbackUrl = queuedUrl
                 }
             }
+            savePendingOAuthPrefs(context, queuedUrl)
         }
     }
 
@@ -316,12 +336,17 @@ object AccountSessionCoordinator {
     }
 
     fun emitOAuthCallback(context: Context, url: String) {
-        if (url.isBlank()) return
+        val trimmed = url.trim()
+        if (trimmed.isEmpty()) return
         val ch = synchronized(lock) {
+            val now = System.currentTimeMillis()
+            if (trimmed == lastDeliveredOAuthUrl && now - lastDeliveredOAuthTs < 5_000L) {
+                return
+            }
             val existing = eventChannel
             if (existing == null) {
-                pendingOAuthCallbackUrl = url
-                savePendingOAuthPrefs(context, url)
+                pendingOAuthCallbackUrl = trimmed
+                savePendingOAuthPrefs(context, trimmed)
             }
             existing
         } ?: return
@@ -329,15 +354,24 @@ object AccountSessionCoordinator {
             ch.send(
                 JSObject().apply {
                     put("kind", "oauthCallback")
-                    put("url", url)
+                    put("url", trimmed)
                 },
             )
         }.isSuccess
-        if (!sent) {
+        if (sent) {
             synchronized(lock) {
-                pendingOAuthCallbackUrl = url
+                lastDeliveredOAuthUrl = trimmed
+                lastDeliveredOAuthTs = System.currentTimeMillis()
+                if (pendingOAuthCallbackUrl == trimmed) {
+                    pendingOAuthCallbackUrl = null
+                }
             }
-            savePendingOAuthPrefs(context, url)
+            savePendingOAuthPrefs(context, null)
+        } else {
+            synchronized(lock) {
+                pendingOAuthCallbackUrl = trimmed
+            }
+            savePendingOAuthPrefs(context, trimmed)
         }
     }
 

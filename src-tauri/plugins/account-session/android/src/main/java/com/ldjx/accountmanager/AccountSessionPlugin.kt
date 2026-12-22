@@ -7,6 +7,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.PersistableBundle
@@ -22,6 +23,7 @@ import androidx.browser.customtabs.CustomTabsClient
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.view.WindowCompat
 import androidx.webkit.ProfileStore
 import androidx.webkit.WebViewFeature
 import app.tauri.annotation.Command
@@ -82,6 +84,11 @@ internal object AccountSessionLanguage {
 @InvokeArg
 class UiLanguageArgs {
     var english: Boolean = false
+}
+
+@InvokeArg
+class UiThemeArgs {
+    var dark: Boolean = false
 }
 
 @InvokeArg
@@ -224,37 +231,66 @@ class AccountSessionPlugin(private val activity: Activity) : Plugin(activity) {
         val compActivity = activity as? ComponentActivity ?: return
         backCallbackInstalled = true
         activity.runOnUiThread {
-            compActivity.onBackPressedDispatcher.addCallback(
-                compActivity,
-                object : OnBackPressedCallback(true) {
-                    override fun handleOnBackPressed() {
-                        webView.evaluateJavascript(
-                            "(function(){ try { return typeof window.__maamHandleAndroidBack === 'function' ? Boolean(window.__maamHandleAndroidBack()) : false; } catch (_) { return false; } })()"
-                        ) { result ->
-                            if (result != "true") {
-                                val now = SystemClock.elapsedRealtime()
-                                if (lastBackPressMs > 0L && now - lastBackPressMs <= 2000L) {
-                                    lastBackPressMs = 0L
-                                    activity.moveTaskToBack(true)
-                                } else {
-                                    lastBackPressMs = now
-                                    Toast.makeText(
-                                        activity,
-                                        AccountSessionLanguage.text("再按一次返回退出应用", "Press back again to exit"),
-                                        Toast.LENGTH_SHORT
-                                    ).show()
+            if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+            runCatching {
+                compActivity.onBackPressedDispatcher.addCallback(
+                    compActivity,
+                    object : OnBackPressedCallback(true) {
+                        override fun handleOnBackPressed() {
+                            runCatching {
+                                webView.evaluateJavascript(
+                                    "(function(){ try { return typeof window.__maamHandleAndroidBack === 'function' ? Boolean(window.__maamHandleAndroidBack()) : false; } catch (_) { return false; } })()"
+                                ) { result ->
+                                    if (result != "true") {
+                                        val now = SystemClock.elapsedRealtime()
+                                        if (lastBackPressMs > 0L && now - lastBackPressMs <= 2000L) {
+                                            lastBackPressMs = 0L
+                                            activity.moveTaskToBack(true)
+                                        } else {
+                                            lastBackPressMs = now
+                                            Toast.makeText(
+                                                activity,
+                                                AccountSessionLanguage.text("再按一次返回退出应用", "Press back again to exit"),
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
-                }
-            )
+                )
+            }
         }
     }
 
     @Command
     fun setUiLanguage(invoke: Invoke) {
         AccountSessionLanguage.setEnglish(activity, invoke.parseArgs(UiLanguageArgs::class.java).english)
+        invoke.resolve(JSObject())
+    }
+
+    @Command
+    fun setUiTheme(invoke: Invoke) {
+        val dark = invoke.parseArgs(UiThemeArgs::class.java).dark
+        activity.applicationContext
+            .getSharedPreferences("maam_ui_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean("effective_dark", dark)
+            .apply()
+        activity.runOnUiThread {
+            runCatching {
+                val window = activity.window ?: return@runCatching
+                val bgColor = if (dark) Color.parseColor("#0F141F") else Color.parseColor("#F5F7FB")
+                window.decorView.setBackgroundColor(bgColor)
+                window.statusBarColor = Color.TRANSPARENT
+                window.navigationBarColor = Color.TRANSPARENT
+                WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = !dark
+                    isAppearanceLightNavigationBars = !dark
+                }
+            }
+        }
         invoke.resolve(JSObject())
     }
 
@@ -269,13 +305,20 @@ class AccountSessionPlugin(private val activity: Activity) : Plugin(activity) {
     fun checkCapabilities(invoke: Invoke) {
         activity.runOnUiThread {
             try {
-                val hasMultiProfile = WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)
+                val hasMultiProfile = runCatching {
+                    WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)
+                }.getOrDefault(false)
                 val profiles = JSArray()
+                var loadedFromProfileStore = false
                 if (hasMultiProfile) {
-                    for (name in ProfileStore.getInstance().allProfileNames) {
-                        profiles.put(name)
-                    }
-                } else {
+                    loadedFromProfileStore = runCatching {
+                        for (name in ProfileStore.getInstance().allProfileNames) {
+                            profiles.put(name)
+                        }
+                        true
+                    }.getOrDefault(false)
+                }
+                if (!loadedFromProfileStore) {
                     for (name in LegacyCookieVault.allProfileNames(activity)) {
                         profiles.put(name)
                     }
@@ -447,7 +490,7 @@ class AccountSessionPlugin(private val activity: Activity) : Plugin(activity) {
                 }
                 clipboard.setPrimaryClip(clip)
                 invoke.resolve(JSObject())
-            } catch (error: Exception) {
+            } catch (error: Throwable) {
                 invoke.reject(AccountSessionLanguage.text("复制 Cookie 失败，请稍后重试", "Failed to copy cookies. Please retry later."))
             }
         }
@@ -551,7 +594,7 @@ class AccountSessionPlugin(private val activity: Activity) : Plugin(activity) {
                         }
                     }
                 }
-            } catch (error: Exception) {
+            } catch (error: Throwable) {
                 invoke.reject(AccountSessionLanguage.text("导入 Cookie 失败，请检查格式后重试", "Failed to import cookies. Check format and retry."))
             }
         }
@@ -597,15 +640,31 @@ class AccountSessionPlugin(private val activity: Activity) : Plugin(activity) {
                     .toSet()
                 if (cookieManager != null) {
                     val seen = HashSet<String>()
-                    for (rawUrl in args.urls) {
-                        val u = rawUrl.trim()
-                        if (u.isEmpty()) continue
+                    val parentExported = HashMap<String, String>()
+                    val orderedUrls = args.urls
+                        .map { it.trim() }
+                        .filter { it.isNotEmpty() }
+                        .sortedBy { rawUrl ->
+                            val h = try {
+                                Uri.parse(rawUrl).host?.lowercase()?.trimStart('.') ?: ""
+                            } catch (_: Throwable) {
+                                ""
+                            }
+                            if (allowedSet.contains(h)) 0 else 1
+                        }
+                    for (u in orderedUrls) {
                         val host = try {
                             Uri.parse(u).host?.lowercase()?.trimStart('.') ?: ""
-                        } catch (_: Exception) {
+                        } catch (_: Throwable) {
                             ""
                         }
                         if (host.isEmpty()) continue
+                        val isRootAllowed = allowedSet.contains(host)
+                        val parentRoot = if (!isRootAllowed) {
+                            allowedSet.firstOrNull { root -> host.endsWith(".$root") }
+                        } else {
+                            null
+                        }
                         val rawCookie = cookieManager.getCookie(u) ?: continue
                         for (pair in rawCookie.split(';')) {
                             val trimmed = pair.trim()
@@ -614,9 +673,15 @@ class AccountSessionPlugin(private val activity: Activity) : Plugin(activity) {
                             val name = trimmed.substring(0, eqIdx).trim()
                             val value = trimmed.substring(eqIdx + 1).trim()
                             if (name.isEmpty()) continue
+                            if (parentRoot != null && parentExported["$parentRoot|$name"] == value) {
+                                continue
+                            }
                             val dedupKey = "$host|$name"
                             if (!seen.add(dedupKey)) continue
-                            val exportedDomain = if (!name.startsWith("__Host-") && allowedSet.contains(host)) {
+                            if (isRootAllowed) {
+                                parentExported["$host|$name"] = value
+                            }
+                            val exportedDomain = if (!name.startsWith("__Host-") && isRootAllowed) {
                                 ".$host"
                             } else {
                                 host
@@ -638,7 +703,7 @@ class AccountSessionPlugin(private val activity: Activity) : Plugin(activity) {
                     put("cookies", arr)
                 }
                 invoke.resolve(ret)
-            } catch (error: Exception) {
+            } catch (error: Throwable) {
                 invoke.reject(AccountSessionLanguage.text("导出 Cookie 失败，请稍后重试", "Failed to export cookies. Please retry later."))
             }
         }
@@ -681,17 +746,22 @@ class AccountSessionPlugin(private val activity: Activity) : Plugin(activity) {
                 val customTabPkg = runCatching {
                     CustomTabsClient.getPackageName(activity, null)
                 }.getOrNull()
-                val customTabsIntent = CustomTabsIntent.Builder()
-                    .setShowTitle(true)
-                    .setShareState(CustomTabsIntent.SHARE_STATE_OFF)
-                    .setInstantAppsEnabled(false)
-                    .build()
                 if (!customTabPkg.isNullOrBlank()) {
+                    val customTabsIntent = CustomTabsIntent.Builder()
+                        .setShowTitle(true)
+                        .setShareState(CustomTabsIntent.SHARE_STATE_OFF)
+                        .setInstantAppsEnabled(false)
+                        .build()
                     customTabsIntent.intent.`package` = customTabPkg
-                }
-                try {
-                    customTabsIntent.launchUrl(activity, uri)
-                } catch (_: Throwable) {
+                    try {
+                        customTabsIntent.launchUrl(activity, uri)
+                    } catch (_: Throwable) {
+                        val fallback = Intent(Intent.ACTION_VIEW, uri).apply {
+                            addCategory(Intent.CATEGORY_BROWSABLE)
+                        }
+                        activity.startActivity(fallback)
+                    }
+                } else {
                     val fallback = Intent(Intent.ACTION_VIEW, uri).apply {
                         addCategory(Intent.CATEGORY_BROWSABLE)
                     }
@@ -1060,21 +1130,26 @@ class AccountSessionPlugin(private val activity: Activity) : Plugin(activity) {
         thread {
             try {
                 val mediaCache = File(context.applicationInfo.dataDir, "media_cache").canonicalFile
+                val filesMediaCache = File(context.filesDir, "media_cache").canonicalFile
                 val staging = File(context.cacheDir, "download_staging").canonicalFile
                 val source = File(args.source).canonicalFile
-                require((source.parentFile == mediaCache || source.parentFile == staging) && source.isFile) {
+                require(
+                    (source.parentFile == mediaCache ||
+                        source.parentFile == filesMediaCache ||
+                        source.parentFile == staging) && source.isFile
+                ) {
                     AccountSessionLanguage.text("缓存文件不存在", "Cached file not found")
                 }
                 val saved = AndroidDownloads.save(context, args.filename, args.mimeType) { out ->
                     source.inputStream().use { input -> input.copyTo(out) }
                 }
-                val location = if (saved.publicDownloads) {
-                    "Download/${saved.filename}"
-                } else {
-                    saved.directory?.resolve(saved.filename)?.absolutePath ?: saved.filename
+                val location = when {
+                    saved.inGallery -> "${saved.gallerySubdir ?: "Pictures/Diehao"}/${saved.filename}"
+                    saved.publicDownloads -> "Download/${saved.filename}"
+                    else -> saved.directory?.resolve(saved.filename)?.absolutePath ?: saved.filename
                 }
                 invoke.resolve(JSObject().apply { put("location", location) })
-            } catch (error: Exception) {
+            } catch (error: Throwable) {
                 invoke.reject(error.message ?: AccountSessionLanguage.text("保存文件失败", "Could not save file"))
             }
         }

@@ -893,6 +893,51 @@ impl SessionManager {
     None
   }
 
+  pub(super) fn should_inject_studio_workflow_prompt(
+    current_text: &str,
+    recent_user_texts: &[&str],
+  ) -> bool {
+    if current_text.contains("diehao-workflow") {
+      return false;
+    }
+    let mut combined = String::with_capacity(current_text.len() + 256);
+    combined.push_str(current_text);
+    for prev in recent_user_texts.iter().rev().take(2) {
+      combined.push(' ');
+      combined.push_str(prev);
+    }
+    let lower = combined.to_ascii_lowercase();
+    const KEYWORDS: &[&str] = &[
+      "画布",
+      "工作流",
+      "工作台",
+      "无限画布",
+      "图生视频",
+      "文生视频",
+      "参考图生图",
+      "搭一个流",
+      "搭个流",
+      "建个流",
+      "节点流",
+      "workflow",
+      "studio canvas",
+      "diehao studio",
+    ];
+    KEYWORDS.iter().any(|kw| lower.contains(kw))
+  }
+
+  pub(super) fn build_studio_workflow_prompt() -> &'static str {
+    concat!(
+      "[叠号创意工作台协议]\n",
+      "你正在「叠号 (Diehao)」客户端中协助用户。当用户要求搭建/创建/设计画布或工作流时，**严禁自己编写 HTML/网页/ZIP 演示文件**，必须直接操作叠号内置的「创意工作台无限画布」：\n",
+      "只需在回复中输出一个 ```diehao-workflow 代码块（合法 JSON），前端会自动渲染「生成到工作台 / 生成并运行」按钮一键落地到用户的叠号画布：\n",
+      "```diehao-workflow\n",
+      "{\"name\":\"工作流名称\",\"nodes\":[{\"key\":\"n1\",\"kind\":\"asset\",\"title\":\"上传参考图片\"},{\"key\":\"n2\",\"kind\":\"ai_video\",\"title\":\"图生视频\",\"prompt\":\"镜头缓慢推进，画面自然生动\",\"duration_secs\":10,\"aspect_ratio\":\"16:9\"},{\"key\":\"n3\",\"kind\":\"export\",\"title\":\"导出\"}],\"edges\":[{\"from\":\"n1\",\"to\":\"n2\"},{\"from\":\"n2\",\"to\":\"n3\"}]}\n",
+      "```\n",
+      "可用节点 kind：`asset`(上传图片/素材)、`text`(脚本/提示词)、`ai_image`(AI生图，可选 candidate_count/aspect_ratio)、`ai_video`(AI生视频，可选 duration_secs/aspect_ratio)、`llm`(大模型处理)、`export`(导出)。先直接给出可落地的工作流 JSON，无需反复追问。"
+    )
+  }
+
   pub(super) fn build_context_desktop_prompt(locked: &InnerState) -> Option<String> {
     let local_os = if cfg!(desktop) && locked.store.settings.computer_use.enabled {
       Some(if cfg!(target_os = "macos") {
@@ -1513,6 +1558,18 @@ impl SessionManager {
             }
           }
         }
+        None if act.tool.starts_with("diehao_studio_") => {
+          match crate::extensions::execute_studio_mcp_tool(&app, self, &act.tool, &act.args).await {
+            Ok(val) => {
+              let text = serde_json::to_string_pretty(&val).unwrap_or_else(|_| val.to_string());
+              let clipped: String = text.chars().take(6000).collect();
+              result_blocks.push(format!("[工具 {} · {summary}]\n{clipped}", act.tool));
+            }
+            Err(err) => {
+              result_blocks.push(format!("[工具 {} 执行失败 · {summary}]\n{err}", act.tool));
+            }
+          }
+        }
         None => match crate::desktop_tools::execute_desktop_tool_with_caller(
           &act.tool,
           &act.args,
@@ -1965,6 +2022,20 @@ impl SessionManager {
                   Err(_) => {
                     all_ok = false;
                     parts.push(format!("[远程:{target_dev_name} · {}] 执行超时（120 秒）", act.tool));
+                  }
+                }
+              }
+              None if act.tool.starts_with("diehao_studio_") => {
+                last_host = "创意工作台".to_string();
+                match crate::extensions::execute_studio_mcp_tool(&app, self, &act.tool, &act.args).await {
+                  Ok(val) => {
+                    let text = serde_json::to_string_pretty(&val).unwrap_or_else(|_| val.to_string());
+                    let clipped: String = text.chars().take(6000).collect();
+                    parts.push(format!("[工具 {} · {summary}]\n{clipped}", act.tool));
+                  }
+                  Err(err) => {
+                    all_ok = false;
+                    parts.push(format!("[工具 {} 执行失败 · {summary}]\n{err}", act.tool));
                   }
                 }
               }
@@ -2813,6 +2884,7 @@ impl SessionManager {
       provider_id: provider_id.clone(),
       uuid: uuid.clone(),
     };
+    self.invalidate_sync_cookie_cache(&key);
     if provider_id.is_cue() {
       self.stop_cue_realtime_listener(&uuid);
       self.clear_pending_cue_login(&uuid);

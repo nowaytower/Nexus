@@ -2485,11 +2485,11 @@ function isEffectiveAccountPro(state: ManagerSnapshot): boolean {
   return acctPro || licPro;
 }
 
-function shouldShowProAccountUi(state: ManagerSnapshot): boolean {
+function shouldShowProAccountUi(_state: ManagerSnapshot): boolean {
   return Boolean(
-    proLicenseStatus?.enforced ||
-      proLicenseStatus?.mode === "locked" ||
-      isEffectiveAccountPro(state)
+    proLicenseStatus?.showProUi ||
+      proLicenseStatus?.enforced ||
+      proLicenseStatus?.mode === "locked"
   );
 }
 
@@ -3538,11 +3538,7 @@ function syncDesktopOverlayActive(): void {
     !isDesktopSplitLeftVisible();
   if (lastSyncedDesktopOverlayActive === shouldHide) return;
   lastSyncedDesktopOverlayActive = shouldHide;
-  void invoke<ManagerSnapshot>("set_modal_active", { active: shouldHide })
-    .then((nextSnap) => {
-      acceptSnapshot(nextSnap);
-    })
-    .catch(() => {});
+  void invoke<void>("set_modal_active", { active: shouldHide }).catch(() => {});
 }
 
 function canShowDesktopDrawer(): boolean {
@@ -7179,6 +7175,8 @@ function bindChatMessageScrollTracking(): void {
   });
 
   document.querySelectorAll<HTMLVideoElement>(".group-messages video.group-media-video").forEach((video) => {
+    if (video.dataset.metaBound === "1") return;
+    video.dataset.metaBound = "1";
     const onVideoMeta = () => reconcileChatScrollAfterMediaLoad(video);
     if (video.readyState >= 1) {
       onVideoMeta();
@@ -7738,26 +7736,26 @@ async function setModal(
     modalCardScrollTop = 0;
     modalInnerScrollTops = {};
   }
+  imeComposing = false;
+  pendingRenderAfterComposition = false;
   const wasOverlay = wasActive;
   const nextOverlay = isActive;
   modal = next;
   if (wasOverlay !== nextOverlay) {
     lastSyncedDesktopOverlayActive = nextOverlay;
-    suppressStateChangedRenderDuringSetModal = true;
-    try {
-      const nextSnap = await invoke<ManagerSnapshot>("set_modal_active", {
-        active: nextOverlay,
-      });
-      acceptSnapshot(nextSnap);
-    } catch (err) {
-      if (snapshot) {
-        snapshot = { ...snapshot, notice: String(err) };
-      }
-    } finally {
-      suppressStateChangedRenderDuringSetModal = false;
+    if (snapshot) {
+      snapshot = { ...snapshot, modalActive: nextOverlay };
     }
   }
   render();
+  if (wasOverlay !== nextOverlay) {
+    void invoke<void>("set_modal_active", { active: nextOverlay }).catch((err) => {
+      if (snapshot) {
+        snapshot = { ...snapshot, notice: String(err) };
+        render();
+      }
+    });
+  }
   if (next.kind === "add" || next.kind === "rename") {
     const input = document.querySelector<HTMLInputElement>("#modal-alias-input");
     if (input) {
@@ -15023,9 +15021,13 @@ function renderMarkdownBlocks(segment: string, memberAliases: string[]): string 
     while (
       i < lines.length &&
       lines[i].trim() &&
-      !/^\s*(?:#{1,6}\s+|>\s?|[-*+]\s+|\d+\.\s+|(?:-{3,}|_{3,}|\*{3,})\s*$)/.test(lines[i]) &&
+      !/^\s*(?:#{1,6}\s+\S|>\s?|[-*+]\s+|\d+\.\s+|(?:-{3,}|_{3,}|\*{3,})\s*$)/.test(lines[i]) &&
       !(i + 1 < lines.length && isTableRow(lines[i]) && isTableSep(lines[i + 1]))
     ) {
+      pLines.push(lines[i]);
+      i++;
+    }
+    if (pLines.length === 0) {
       pLines.push(lines[i]);
       i++;
     }
@@ -15653,10 +15655,16 @@ function renderGroupMessagesHtml(
           .join(""));
 }
 
+function resolveEffectiveActiveGroup(state: ManagerSnapshot): GroupChatRecord | undefined {
+  return (
+    (state.activeGroupId
+      ? state.groupChats.find((g) => g.id === state.activeGroupId)
+      : undefined) ?? state.groupChats[0]
+  );
+}
+
 function renderGroupRightStage(state: ManagerSnapshot): string {
-  const activeGroup = state.activeGroupId
-    ? state.groupChats.find((g) => g.id === state.activeGroupId)
-    : undefined;
+  const activeGroup = resolveEffectiveActiveGroup(state);
 
   if (!activeGroup) {
     return `
@@ -16716,17 +16724,17 @@ function bindGroupMessageRegionEvents(
 
   scopeRoot.querySelectorAll<HTMLButtonElement>("[data-pin-msg-id]").forEach((btn) => {
     btn.addEventListener("click", async () => {
-      if (modal.kind !== "none" || !state.activeGroupId) return;
+      const activeGroup = resolveEffectiveActiveGroup(state);
+      if (modal.kind !== "none" || !activeGroup) return;
       const msgId = btn.dataset.pinMsgId;
-      const activeGroup = state.groupChats.find((g) => g.id === state.activeGroupId);
-      const msg = activeGroup?.messages.find((m) => m.id === msgId);
+      const msg = activeGroup.messages.find((m) => m.id === msgId);
       if (!msg || !msg.content.trim()) return;
       const prefix =
         msg.role === "user"
           ? t("[用户]")
           : `[${resolveGroupMessageSenderName(state, msg)}]`;
       await callCommand("append_group_shared_context", {
-        groupId: state.activeGroupId,
+        groupId: activeGroup.id,
         snippet: `${prefix}: ${msg.content.trim()}`,
       });
     });
@@ -16734,12 +16742,13 @@ function bindGroupMessageRegionEvents(
 
   scopeRoot.querySelectorAll<HTMLButtonElement>("[data-retry-msg-id]").forEach((btn) => {
     btn.addEventListener("click", async () => {
-      if (modal.kind !== "none" || !state.activeGroupId) return;
+      const effectiveGroupId = resolveEffectiveActiveGroup(state)?.id ?? null;
+      if (modal.kind !== "none" || !effectiveGroupId) return;
       const msgId = btn.dataset.retryMsgId;
       if (!msgId) return;
       delete groupApprovalInputDrafts[msgId];
       await callCommand("retry_group_message", {
-        groupId: state.activeGroupId,
+        groupId: effectiveGroupId,
         msgId,
         resumeCommander: btn.hasAttribute("data-continue-commander"),
       });
@@ -16747,7 +16756,8 @@ function bindGroupMessageRegionEvents(
   });
 
   const submitGroupApproval = async (msgId: string, decision: string) => {
-    if (!state.activeGroupId || !msgId || !decision) return;
+    const effectiveGroupId = resolveEffectiveActiveGroup(state)?.id ?? null;
+    if (!effectiveGroupId || !msgId || !decision) return;
     if (inFlightGroupApprovals.has(msgId)) return;
     inFlightGroupApprovals.add(msgId);
     const inp = scopeRoot.querySelector<HTMLInputElement>(
@@ -16759,7 +16769,7 @@ function bindGroupMessageRegionEvents(
     const seqBefore = snapshotEventSeq;
     try {
       const nextSnap = await invoke<ManagerSnapshot>("resolve_group_approval", {
-        groupId: state.activeGroupId,
+        groupId: effectiveGroupId,
         msgId,
         decision,
         inputText: inputText != null ? inputText : null,
@@ -18681,17 +18691,17 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
 
   document.querySelectorAll<HTMLButtonElement>("[data-pin-msg-id]").forEach((btn) => {
     btn.addEventListener("click", async () => {
-      if (modal.kind !== "none" || !state.activeGroupId) return;
+      const activeGroup = resolveEffectiveActiveGroup(state);
+      if (modal.kind !== "none" || !activeGroup) return;
       const msgId = btn.dataset.pinMsgId;
-      const activeGroup = state.groupChats.find((g) => g.id === state.activeGroupId);
-      const msg = activeGroup?.messages.find((m) => m.id === msgId);
+      const msg = activeGroup.messages.find((m) => m.id === msgId);
       if (!msg || !msg.content.trim()) return;
       const prefix =
         msg.role === "user"
           ? t("[用户]")
           : `[${resolveGroupMessageSenderName(state, msg)}]`;
       await callCommand("append_group_shared_context", {
-        groupId: state.activeGroupId,
+        groupId: activeGroup.id,
         snippet: `${prefix}: ${msg.content.trim()}`,
       });
     });
@@ -18699,12 +18709,13 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
 
   document.querySelectorAll<HTMLButtonElement>("[data-retry-msg-id]").forEach((btn) => {
     btn.addEventListener("click", async () => {
-      if (modal.kind !== "none" || !state.activeGroupId) return;
+      const effectiveGroupId = resolveEffectiveActiveGroup(state)?.id ?? null;
+      if (modal.kind !== "none" || !effectiveGroupId) return;
       const msgId = btn.dataset.retryMsgId;
       if (!msgId) return;
       delete groupApprovalInputDrafts[msgId];
       await callCommand("retry_group_message", {
-        groupId: state.activeGroupId,
+        groupId: effectiveGroupId,
         msgId,
         resumeCommander: btn.hasAttribute("data-continue-commander"),
       });
@@ -18712,7 +18723,8 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
   });
 
   const submitGroupApproval = async (msgId: string, decision: string) => {
-    if (!state.activeGroupId || !msgId || !decision) return;
+    const effectiveGroupId = resolveEffectiveActiveGroup(state)?.id ?? null;
+    if (!effectiveGroupId || !msgId || !decision) return;
     if (inFlightGroupApprovals.has(msgId)) return;
     inFlightGroupApprovals.add(msgId);
     const inp = document.querySelector<HTMLInputElement>(
@@ -18724,7 +18736,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     const seqBefore = snapshotEventSeq;
     try {
       const nextSnap = await invoke<ManagerSnapshot>("resolve_group_approval", {
-        groupId: state.activeGroupId,
+        groupId: effectiveGroupId,
         msgId,
         decision,
         inputText: inputText != null ? inputText : null,
@@ -27762,24 +27774,63 @@ async function bootstrap(): Promise<void> {
   document.addEventListener("compositionend", finishComposition, true);
   document.addEventListener("focusout", finishComposition, true);
 
-  await Promise.allSettled([
-    withBootTimeout(
-      listen<[string, string, string]>("manager-stream-text", ({ payload: [key, id, content] }) => {
+  let lastManagerFocusReqMs = 0;
+  const ensureDesktopManagerInputFocus = (ev: Event): void => {
+    if (snapshot && isMobilePlatform(snapshot.platform)) return;
+    const target = ev.target;
+    if (!(target instanceof HTMLElement)) return;
+    const editable =
+      target instanceof HTMLInputElement ||
+      target instanceof HTMLTextAreaElement ||
+      target.isContentEditable
+        ? target
+        : target.closest<HTMLElement>("input, textarea, [contenteditable]");
+    if (!editable) return;
+    const now = Date.now();
+    if (now - lastManagerFocusReqMs < 200) return;
+    lastManagerFocusReqMs = now;
+    void invoke<void>("focus_manager_webview")
+      .then(() => {
+        if (editable.isConnected && document.activeElement !== editable) {
+          editable.focus({ preventScroll: true });
+        }
+      })
+      .catch(() => {});
+  };
+  document.addEventListener("pointerdown", ensureDesktopManagerInputFocus, true);
+  document.addEventListener("focusin", ensureDesktopManagerInputFocus, true);
+
+  const STREAM_RENDER_INTERVAL_MS = 100;
+  const streamRenderStates = new Map<string, { timer: number | null; lastPaintMs: number }>();
+  const clearPendingStreamRenders = (): void => {
+    for (const st of streamRenderStates.values()) {
+      if (st.timer !== null) {
+        window.clearTimeout(st.timer);
+        st.timer = null;
+      }
+    }
+    streamRenderStates.clear();
+  };
+  const paintStreamMessageNow = (key: string, id: string): void => {
     if (!snapshot) return;
     const group = snapshot.groupChats.find((entry) => `group:${entry.id}` === key);
-    const chat = group ? undefined : snapshot.cueDirectChats?.find(
-      (entry) => `direct:${entry.providerId ?? "cue"}:${entry.accountUuid}` === key
-    );
-    const message = (group ?? chat)?.messages.find((entry) => entry.id === id)
-      ?? chat?.archivedTopics?.flatMap((topic) => topic.messages).find((entry) => entry.id === id);
+    const chat = group
+      ? undefined
+      : snapshot.cueDirectChats?.find(
+          (entry) => `direct:${entry.providerId ?? "cue"}:${entry.accountUuid}` === key
+        );
+    const message =
+      (group ?? chat)?.messages.find((entry) => entry.id === id) ??
+      chat?.archivedTopics?.flatMap((topic) => topic.messages).find((entry) => entry.id === id);
     if (!message || !["streaming", "queued", "sending"].includes(message.status)) return;
-    if (message.status !== "streaming") {
-      message.status = "streaming";
-    }
-    message.content = content;
-    const container = document.querySelector<HTMLElement>(`.group-messages[data-chat-scroll-key="${CSS.escape(key)}"]`);
+    const content = message.content;
+    const container = document.querySelector<HTMLElement>(
+      `.group-messages[data-chat-scroll-key="${CSS.escape(key)}"]`
+    );
     if (!container) return;
-    const body = container.querySelector<HTMLElement>(`.group-msg[data-msg-id="${CSS.escape(id)}"] .group-msg-text`);
+    const body = container.querySelector<HTMLElement>(
+      `.group-msg[data-msg-id="${CSS.escape(id)}"] .group-msg-text`
+    );
     const searchQuery = (group ? groupSearchQuery : directSearchQuery).trim().toLowerCase();
     const matchesSearch =
       !searchQuery ||
@@ -27791,8 +27842,6 @@ async function bootstrap(): Promise<void> {
     }
     if (searchQuery) {
       if (body && matchesSearch) {
-        // Streaming inside an active search only needs to repaint the visible
-        // message body; never rebuild the whole application for every chunk.
         const atBottom = chatScrollStates[key]?.atBottom ?? true;
         body.innerHTML = renderMessageTextWithMentions(
           content,
@@ -27802,21 +27851,65 @@ async function bootstrap(): Promise<void> {
         return;
       }
       if (matchesSearch || body) {
-        // Entering/leaving the filtered result set is rare; coalesce that full
-        // refresh to a frame instead of doing it once per streamed token.
         scheduleRender();
       }
       return;
     }
     if (!body) {
-      // The first text chunk can beat the message's DOM node. Coalesce a
-      // refresh instead of dropping that chunk when there is no active search.
       scheduleRender();
       return;
     }
     const atBottom = chatScrollStates[key]?.atBottom ?? true;
-    body.innerHTML = renderMessageTextWithMentions(content, group ? computeGroupMemberAliasesForRender(snapshot, group) : []);
+    body.innerHTML = renderMessageTextWithMentions(
+      content,
+      group ? computeGroupMemberAliasesForRender(snapshot, group) : []
+    );
     if (atBottom) setChatScrollTopProgrammatically(container, container.scrollHeight, true);
+  };
+
+  await Promise.allSettled([
+    withBootTimeout(
+      listen<[string, string, string]>("manager-stream-text", ({ payload: [key, id, content] }) => {
+    if (!snapshot) return;
+    const group = snapshot.groupChats.find((entry) => `group:${entry.id}` === key);
+    const chat = group
+      ? undefined
+      : snapshot.cueDirectChats?.find(
+          (entry) => `direct:${entry.providerId ?? "cue"}:${entry.accountUuid}` === key
+        );
+    const message =
+      (group ?? chat)?.messages.find((entry) => entry.id === id) ??
+      chat?.archivedTopics?.flatMap((topic) => topic.messages).find((entry) => entry.id === id);
+    if (!message || !["streaming", "queued", "sending"].includes(message.status)) return;
+    if (message.status !== "streaming") {
+      message.status = "streaming";
+    }
+    message.content = content;
+    const stateKey = `${key}:${id}`;
+    const now = Date.now();
+    let st = streamRenderStates.get(stateKey);
+    if (!st) {
+      st = { timer: null, lastPaintMs: 0 };
+      streamRenderStates.set(stateKey, st);
+    }
+    const elapsed = now - st.lastPaintMs;
+    if (elapsed >= STREAM_RENDER_INTERVAL_MS) {
+      if (st.timer !== null) {
+        window.clearTimeout(st.timer);
+        st.timer = null;
+      }
+      st.lastPaintMs = now;
+      paintStreamMessageNow(key, id);
+    } else if (st.timer === null) {
+      st.timer = window.setTimeout(() => {
+        const cur = streamRenderStates.get(stateKey);
+        if (cur) {
+          cur.timer = null;
+          cur.lastPaintMs = Date.now();
+        }
+        paintStreamMessageNow(key, id);
+      }, STREAM_RENDER_INTERVAL_MS - elapsed);
+    }
       }, { target: "manager" }),
       3000,
       "listen:manager-stream-text"
@@ -27855,6 +27948,7 @@ async function bootstrap(): Promise<void> {
       pendingRenderAfterComposition = true;
       return;
     }
+    clearPendingStreamRenders();
     if (
       modal.kind === "none" &&
       document.activeElement?.id === "group-chat-input" &&

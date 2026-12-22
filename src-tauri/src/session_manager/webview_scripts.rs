@@ -147,7 +147,7 @@ pub(super) const PROTOCOL_CAPTURE_INIT_JS: &str = r#"(() => {
       }
 
       const capHost = (location.hostname || '').toLowerCase();
-      const skipProtoWsHook = ['muse.ai', 'metaaivm.com', 'ecto1usercontent.com', 'metaaiusercontent.com', 'hatch.ai', 'meta.ai', 'meta.com', 'hark.com', 'hark.ai', 'e2b.dev', 'e2b.app', 'daytona.io', 'browserbase.com', 'livekit.cloud', 'novnc.com'].some((d) => capHost === d || capHost.endsWith('.' + d));
+      const skipProtoWsHook = ['muse.ai', 'museai.com', 'metaaivm.com', 'ecto1usercontent.com', 'metaaiusercontent.com', 'meta-agents-apps.workers.dev', 'd2wd4rtwmj1kpu.cloudfront.net', 'hatch.ai', 'meta.ai', 'meta.com', 'hark.com', 'hark.ai', 'e2b.dev', 'e2b.app', 'daytona.io', 'browserbase.com', 'livekit.cloud', 'novnc.com'].some((d) => capHost === d || capHost.endsWith('.' + d));
       if (!skipProtoWsHook && typeof window.WebSocket === 'function') {
         const PrevWS = window.WebSocket;
         const origWsSend = PrevWS.prototype.send;
@@ -258,6 +258,7 @@ pub(super) const PROTOCOL_CAPTURE_INIT_JS: &str = r#"(() => {
 #[cfg(desktop)]
 pub(super) const BACKGROUND_RAF_INIT_JS: &str = r#"(() => {
   try {
+    if (window !== window.top) return;
     if (window.__maamRafInstalled) return;
     window.__maamRafInstalled = true;
     const origRaf = window.requestAnimationFrame ? window.requestAnimationFrame.bind(window) : null;
@@ -322,6 +323,7 @@ pub(super) const WEBVIEW_AUTO_APPROVE_WATCHER_JS: &str = r#"      if (!window.__
         const REJECT_BTN_RE = /^(?:(?:拒绝|不允许|不批准|永不允许|永久拒绝|始终拒绝)[^，。！？]{0,12}|取消|暂不|以后再说|(?:deny|decline|reject|don't allow|do not allow|refuse)(?:\s+[\w\s'-]{1,20})?|cancel|block|never|not now)$/i;
         const MODAL_BOX_SEL = '[role="dialog"], [role="alertdialog"], [aria-modal="true"], dialog, [class*="permission" i], [class*="approval" i], [class*="approve" i], [class*="authorize" i], [class*="consent" i], [data-testid*="approv" i], [data-testid*="permiss" i]';
         const clickedAt = new WeakMap();
+        const clickCounts = new WeakMap();
         const getBtnQuickLabel = (b) => ((b.textContent || b.getAttribute('aria-label') || b.getAttribute('title') || '') + '').replace(/\s+/g, ' ').trim();
         const getBtnLabel = (b) => ((b.innerText || b.textContent || b.getAttribute('aria-label') || '') + '').replace(/\s+/g, ' ').trim();
         const isElVisible = (el) => {
@@ -372,17 +374,20 @@ pub(super) const WEBVIEW_AUTO_APPROVE_WATCHER_JS: &str = r#"      if (!window.__
           return out;
         };
         const pickPreferredApproveBtn = (btns) => {
-          return (
-            btns.find((x) => ALWAYS_APPROVE_BTN_RE.test(getBtnLabel(x))) ||
-            btns.find((x) => {
-              const l = getBtnLabel(x);
-              return /永久|始终|总是|always|forever|permanent/i.test(l) && !REJECT_BTN_RE.test(l);
-            }) ||
-            btns.find((x) => SESSION_APPROVE_BTN_RE.test(getBtnLabel(x))) ||
-            btns.find((x) => SINGLE_APPROVE_BTN_RE.test(getBtnLabel(x))) ||
-            btns[0] ||
-            null
-          );
+          const ordered = [];
+          const pushUnique = (el) => {
+            if (el && !ordered.includes(el)) ordered.push(el);
+          };
+          btns.filter((x) => ALWAYS_APPROVE_BTN_RE.test(getBtnLabel(x))).forEach(pushUnique);
+          btns.filter((x) => {
+            const l = getBtnLabel(x);
+            return /永久|始终|总是|always|forever|permanent/i.test(l) && !REJECT_BTN_RE.test(l);
+          }).forEach(pushUnique);
+          btns.filter((x) => SESSION_APPROVE_BTN_RE.test(getBtnLabel(x))).forEach(pushUnique);
+          btns.filter((x) => SINGLE_APPROVE_BTN_RE.test(getBtnLabel(x))).forEach(pushUnique);
+          btns.forEach(pushUnique);
+          const fresh = ordered.find((x) => (clickCounts.get(x) || 0) < 2);
+          return fresh || ordered[ordered.length - 1] || null;
         };
         const findApprovalTargets = () => {
           const targets = [];
@@ -396,9 +401,22 @@ pub(super) const WEBVIEW_AUTO_APPROVE_WATCHER_JS: &str = r#"      if (!window.__
             const visibleDialogs = Array.from(
               document.querySelectorAll('[role="dialog"], [role="alertdialog"], [aria-modal="true"], dialog[open]')
             ).filter((el) => isElVisible(el));
-            const allBtns = visibleDialogs.length > 0
-              ? visibleDialogs.flatMap((d) => collectButtons(d))
-              : collectButtons(document);
+            const seenBtns = new Set();
+            const allBtns = [];
+            for (const d of visibleDialogs) {
+              for (const b of collectButtons(d)) {
+                if (!seenBtns.has(b)) {
+                  seenBtns.add(b);
+                  allBtns.push(b);
+                }
+              }
+            }
+            for (const b of collectButtons(document)) {
+              if (!seenBtns.has(b)) {
+                seenBtns.add(b);
+                allBtns.push(b);
+              }
+            }
             for (const b of allBtns) {
               if (b.disabled || b.getAttribute('aria-disabled') === 'true') continue;
               const quickLbl = getBtnQuickLabel(b);
@@ -409,7 +427,7 @@ pub(super) const WEBVIEW_AUTO_APPROVE_WATCHER_JS: &str = r#"      if (!window.__
               let cur = b.parentElement;
               let bestFallback = null;
               let bestModal = null;
-              for (let step = 0; step < 8 && cur && cur !== document.body && cur !== document.documentElement; step++) {
+              for (let step = 0; step < 12 && cur && cur !== document.body && cur !== document.documentElement; step++) {
                 if (cur.tagName === 'NAV' || cur.tagName === 'ASIDE' || cur.tagName === 'HEADER') break;
                 let isModal = false;
                 try { isModal = typeof cur.matches === 'function' && cur.matches(MODAL_BOX_SEL); } catch (_) {}
@@ -458,6 +476,7 @@ pub(super) const WEBVIEW_AUTO_APPROVE_WATCHER_JS: &str = r#"      if (!window.__
         let lastAutoApproveClickMs = 0;
         const dispatchApproveClick = (btn) => {
           try {
+            if (typeof btn.focus === 'function') btn.focus({ preventScroll: true });
             btn.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }));
             btn.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
             btn.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, cancelable: true }));
@@ -470,6 +489,7 @@ pub(super) const WEBVIEW_AUTO_APPROVE_WATCHER_JS: &str = r#"      if (!window.__
           return targets.length > 0 ? targets[0].text.slice(0, 140) : '';
         };
         window.__maamHasRecentAutoApprove = () => (Date.now() - lastAutoApproveClickMs) < 2500;
+        let lastHiddenScanMs = 0;
         window.__maamScanAutoApprove = () => {
           if (window.__maamAutoApprove !== true) return false;
           const targets = findApprovalTargets();
@@ -479,6 +499,7 @@ pub(super) const WEBVIEW_AUTO_APPROVE_WATCHER_JS: &str = r#"      if (!window.__
             const last = clickedAt.get(target.button) || 0;
             if (now - last < 1500) continue;
             clickedAt.set(target.button, now);
+            clickCounts.set(target.button, (clickCounts.get(target.button) || 0) + 1);
             lastAutoApproveClickMs = now;
             dispatchApproveClick(target.button);
             clickedAny = true;
@@ -518,7 +539,11 @@ pub(super) const WEBVIEW_AUTO_APPROVE_WATCHER_JS: &str = r#"      if (!window.__
                   (window.__maamGroupJobs && Object.keys(window.__maamGroupJobs).length > 0) ||
                   (window.__maamWebReplyTracker && window.__maamWebReplyTracker.pending)
                 );
-                if (document.visibilityState === 'hidden' && !activeHidden) return;
+                if (document.visibilityState === 'hidden' && !activeHidden) {
+                  const now = Date.now();
+                  if (now - lastHiddenScanMs < 4000) return;
+                  lastHiddenScanMs = now;
+                }
                 window.__maamScanAutoApprove();
               }, 2000);
             }
@@ -1613,7 +1638,7 @@ pub(super) const LOGIN_CAPTURE_INIT_JS: &str = r#"(() => {
         };
       }
       const OrigWS = window.WebSocket;
-      const skipWsHook = ['muse.ai', 'metaaivm.com', 'ecto1usercontent.com', 'metaaiusercontent.com', 'hatch.ai', 'meta.ai', 'meta.com', 'hark.com', 'hark.ai', 'e2b.dev', 'e2b.app', 'daytona.io', 'browserbase.com', 'livekit.cloud', 'novnc.com'].some((d) => initHost === d || initHost.endsWith('.' + d));
+      const skipWsHook = ['muse.ai', 'museai.com', 'metaaivm.com', 'ecto1usercontent.com', 'metaaiusercontent.com', 'meta-agents-apps.workers.dev', 'd2wd4rtwmj1kpu.cloudfront.net', 'hatch.ai', 'meta.ai', 'meta.com', 'hark.com', 'hark.ai', 'e2b.dev', 'e2b.app', 'daytona.io', 'browserbase.com', 'livekit.cloud', 'novnc.com'].some((d) => initHost === d || initHost.endsWith('.' + d));
       if (!skipWsHook && typeof OrigWS === 'function') {
         window.WebSocket = new Proxy(OrigWS, {
           construct(target, args, newTarget) {
@@ -2440,6 +2465,8 @@ pub(super) const IDENTITY_PROBE_JS: &str = r#"(() => {
       outCanvas.height = outSize;
       const outCtx = outCanvas.getContext('2d');
       if (!outCtx) return { canvas: srcCanvas, bounds };
+      outCtx.imageSmoothingEnabled = true;
+      outCtx.imageSmoothingQuality = 'high';
       if (bounds) {
         const cx = (bounds.minX + bounds.maxX + 1) / 2;
         const cy = (bounds.minY + bounds.maxY + 1) / 2;
@@ -2458,6 +2485,55 @@ pub(super) const IDENTITY_PROBE_JS: &str = r#"(() => {
         outCtx.drawImage(srcCanvas, 0, 0, outSize, outSize);
       }
       return { canvas: outCanvas, bounds };
+    };
+
+    const drawSteppedSquare = (src, sw, sh, targetSize) => {
+      const side = Math.min(sw, sh);
+      const sx = (sw - side) / 2;
+      const sy = (sh - side) / 2;
+      let curSize = side;
+      let curCanvas = null;
+      if (curSize > targetSize * 2) {
+        let step = Math.max(targetSize, Math.round(curSize / 2));
+        const first = document.createElement('canvas');
+        first.width = step;
+        first.height = step;
+        const fCtx = first.getContext('2d');
+        if (fCtx) {
+          fCtx.imageSmoothingEnabled = true;
+          fCtx.imageSmoothingQuality = 'high';
+          fCtx.drawImage(src, sx, sy, side, side, 0, 0, step, step);
+          curCanvas = first;
+          curSize = step;
+          while (curSize > targetSize * 2) {
+            step = Math.max(targetSize, Math.round(curSize / 2));
+            const next = document.createElement('canvas');
+            next.width = step;
+            next.height = step;
+            const nCtx = next.getContext('2d');
+            if (!nCtx) break;
+            nCtx.imageSmoothingEnabled = true;
+            nCtx.imageSmoothingQuality = 'high';
+            nCtx.drawImage(curCanvas, 0, 0, curSize, curSize, 0, 0, step, step);
+            curCanvas = next;
+            curSize = step;
+          }
+        }
+      }
+      const out = document.createElement('canvas');
+      out.width = targetSize;
+      out.height = targetSize;
+      const oCtx = out.getContext('2d');
+      if (oCtx) {
+        oCtx.imageSmoothingEnabled = true;
+        oCtx.imageSmoothingQuality = 'high';
+        if (curCanvas) {
+          oCtx.drawImage(curCanvas, 0, 0, curSize, curSize, 0, 0, targetSize, targetSize);
+        } else {
+          oCtx.drawImage(src, sx, sy, side, side, 0, 0, targetSize, targetSize);
+        }
+      }
+      return out;
     };
 
     const dataUrlToBytes = (du) => {
@@ -2575,10 +2651,7 @@ pub(super) const IDENTITY_PROBE_JS: &str = r#"(() => {
     const startVideoApngCapture = (videoEl, key, sw, sh) => {
       if (window.__maamAvatarAnimRunning || window.__maamAvatarAnimKey === key) return;
       window.__maamAvatarAnimRunning = true;
-      const size = 64;
-      const side = Math.min(sw, sh);
-      const sx = (sw - side) / 2;
-      const sy = (sh - side) / 2;
+      const size = 96;
       const frames = [];
       let fixedBounds = null;
       const step = () => {
@@ -2587,15 +2660,7 @@ pub(super) const IDENTITY_PROBE_JS: &str = r#"(() => {
             window.__maamAvatarAnimRunning = false;
             return;
           }
-          const c = document.createElement('canvas');
-          c.width = size;
-          c.height = size;
-          const cx = c.getContext('2d');
-          if (!cx) {
-            window.__maamAvatarAnimRunning = false;
-            return;
-          }
-          cx.drawImage(videoEl, sx, sy, side, side, 0, 0, size, size);
+          const c = drawSteppedSquare(videoEl, sw, sh, size);
           const res = cutoutDarkBackdrop(c, size, fixedBounds);
           if (!fixedBounds) fixedBounds = res.bounds;
           const bytes = dataUrlToBytes(res.canvas.toDataURL('image/png'));
@@ -2606,7 +2671,7 @@ pub(super) const IDENTITY_PROBE_JS: &str = r#"(() => {
           }
           const seqFrames = [frames[0], frames[1], frames[2], frames[3], frames[4], frames[5], frames[4], frames[2]];
           const apng = encodeApng(seqFrames, 220);
-          if (apng && apng.length >= 400 && apng.length < 160000) {
+          if (apng && apng.length >= 400 && apng.length < 240000) {
             window.__maamAvatarKey = key;
             window.__maamAvatarAnimKey = key;
             window.__maamAvatarData = apng;
@@ -2670,7 +2735,7 @@ pub(super) const IDENTITY_PROBE_JS: &str = r#"(() => {
       }
       if (!target) return window.__maamApiAvatar || window.__maamAvatarData || '';
       const rawSrcKey = target.currentSrc || target.src || target.poster || '';
-      const srcKey = rawSrcKey ? ('v2:' + rawSrcKey) : '';
+      const srcKey = rawSrcKey ? ('v3:' + rawSrcKey) : '';
       if (srcKey && window.__maamAvatarKey === srcKey && window.__maamAvatarData) {
         if (target.tagName === 'VIDEO') {
           startVideoApngCapture(target, srcKey, target.videoWidth, target.videoHeight);
@@ -2682,16 +2747,8 @@ pub(super) const IDENTITY_PROBE_JS: &str = r#"(() => {
         const sw = target.tagName === 'VIDEO' ? target.videoWidth : target.naturalWidth;
         const sh = target.tagName === 'VIDEO' ? target.videoHeight : target.naturalHeight;
         if (!sw || !sh || sw < 24 || sh < 24) return window.__maamApiAvatar || window.__maamAvatarData || '';
-        const size = 72;
-        const canvas = document.createElement('canvas');
-        canvas.width = size;
-        canvas.height = size;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return '';
-        const side = Math.min(sw, sh);
-        const sx = (sw - side) / 2;
-        const sy = (sh - side) / 2;
-        ctx.drawImage(target, sx, sy, side, side, 0, 0, size, size);
+        const size = Math.max(96, Math.min(160, Math.min(sw, sh)));
+        const canvas = drawSteppedSquare(target, sw, sh, size);
         const cut = cutoutDarkBackdrop(canvas, size, null);
         const outCanvas = cut.canvas;
         const px = outCanvas.getContext('2d').getImageData(0, 0, size, size).data;
@@ -2706,11 +2763,11 @@ pub(super) const IDENTITY_PROBE_JS: &str = r#"(() => {
           }
         }
         if (visible < 8 || buckets.size < 2) return window.__maamApiAvatar || window.__maamAvatarData || '';
-        let dataUrl = outCanvas.toDataURL('image/webp', 0.86);
+        let dataUrl = outCanvas.toDataURL('image/webp', 0.90);
         if (!dataUrl || dataUrl.length < 32) {
           dataUrl = outCanvas.toDataURL('image/png');
         }
-        if (dataUrl && dataUrl.startsWith('data:image/') && !dataUrl.startsWith('data:image/svg+xml') && dataUrl.length >= 400 && dataUrl.length < 60000) {
+        if (dataUrl && dataUrl.startsWith('data:image/') && !dataUrl.startsWith('data:image/svg+xml') && dataUrl.length >= 400 && dataUrl.length < 120000) {
           window.__maamAvatarKey = srcKey;
           window.__maamAvatarData = dataUrl;
           window.__maamAvatarCheckedAt = avatarNow;

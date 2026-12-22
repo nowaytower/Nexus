@@ -3,6 +3,7 @@ import UIKit
 
 final class QrScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
   private let onFinish: (String?, Bool, String?) -> Void
+  private let sessionQueue = DispatchQueue(label: "com.diehao.qrscanner.session")
   private var captureSession: AVCaptureSession?
   private var previewLayer: AVCaptureVideoPreviewLayer?
   private var handled = false
@@ -157,14 +158,17 @@ final class QrScannerViewController: UIViewController, AVCaptureMetadataOutputOb
     self.previewLayer = layer
     self.captureSession = session
 
-    DispatchQueue.global(qos: .userInitiated).async {
-      session.startRunning()
+    sessionQueue.async {
+      if !session.isRunning {
+        session.startRunning()
+      }
     }
   }
 
   private func stopSession() {
-    if let session = captureSession, session.isRunning {
-      DispatchQueue.global(qos: .userInitiated).async {
+    guard let session = captureSession else { return }
+    sessionQueue.async {
+      if session.isRunning {
         session.stopRunning()
       }
     }

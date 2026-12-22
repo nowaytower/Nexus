@@ -1,5 +1,6 @@
 import AuthenticationServices
 import Foundation
+import Photos
 import Security
 import Tauri
 import UIKit
@@ -168,6 +169,148 @@ private struct DeviceIdentityResult: Encodable {
   let deviceName: String
 }
 
+private struct SaveDownloadArgs: Decodable {
+  let source: String
+  let filename: String
+  let mimeType: String
+}
+
+private struct SaveDownloadResult: Encodable {
+  let location: String
+}
+
+enum IosMediaSaver {
+  enum MediaKind {
+    case image
+    case video
+  }
+
+  static func photoLibraryMediaKind(mimeType: String, pathExtension: String) -> MediaKind? {
+    let cleanMime = mimeType.split(separator: ";", maxSplits: 1).first
+      .map { String($0).trimmingCharacters(in: .whitespacesAndNewlines).lowercased() } ?? ""
+    if cleanMime.hasPrefix("image/") {
+      if cleanMime != "image/svg+xml" && cleanMime != "image/x-icon" && cleanMime != "image/vnd.microsoft.icon" {
+        return .image
+      }
+      return nil
+    }
+    if cleanMime.hasPrefix("video/") {
+      return .video
+    }
+    let ext = pathExtension.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    if ["png", "jpg", "jpeg", "gif", "webp", "heic", "heif", "bmp"].contains(ext) {
+      return .image
+    }
+    if ["mp4", "mov", "m4v", "3gp", "webm"].contains(ext) {
+      return .video
+    }
+    return nil
+  }
+
+  static func saveMediaFileToPhotoLibrary(fileUrl: URL, kind: MediaKind, completion: @escaping (Bool) -> Void) {
+    let hasAddUsage = (Bundle.main.object(forInfoDictionaryKey: "NSPhotoLibraryAddUsageDescription") as? String)?
+      .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+    let hasFullUsage = (Bundle.main.object(forInfoDictionaryKey: "NSPhotoLibraryUsageDescription") as? String)?
+      .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+
+    let performSave: () -> Void = {
+      switch kind {
+      case .image:
+        PHPhotoLibrary.shared().performChanges({
+          PHAssetChangeRequest.creationRequestForAssetFromImage(atFileURL: fileUrl)
+        }) { success, _ in
+          if success {
+            DispatchQueue.main.async {
+              completion(true)
+            }
+            return
+          }
+          guard let image = UIImage(contentsOfFile: fileUrl.path) else {
+            DispatchQueue.main.async {
+              completion(false)
+            }
+            return
+          }
+          PHPhotoLibrary.shared().performChanges({
+            PHAssetChangeRequest.creationRequestForAsset(from: image)
+          }) { fallbackSuccess, _ in
+            DispatchQueue.main.async {
+              completion(fallbackSuccess)
+            }
+          }
+        }
+      case .video:
+        PHPhotoLibrary.shared().performChanges({
+          PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: fileUrl)
+        }) { success, _ in
+          DispatchQueue.main.async {
+            completion(success)
+          }
+        }
+      }
+    }
+    if #available(iOS 14, *) {
+      guard hasAddUsage else {
+        DispatchQueue.main.async { completion(false) }
+        return
+      }
+      let status = PHPhotoLibrary.authorizationStatus(for: .addOnly)
+      if status == .authorized || status == .limited {
+        performSave()
+      } else if status == .notDetermined {
+        PHPhotoLibrary.requestAuthorization(for: .addOnly) { next in
+          if next == .authorized || next == .limited {
+            performSave()
+          } else {
+            DispatchQueue.main.async { completion(false) }
+          }
+        }
+      } else {
+        DispatchQueue.main.async { completion(false) }
+      }
+    } else {
+      guard hasFullUsage else {
+        DispatchQueue.main.async { completion(false) }
+        return
+      }
+      let status = PHPhotoLibrary.authorizationStatus()
+      if status == .authorized {
+        performSave()
+      } else if status == .notDetermined {
+        PHPhotoLibrary.requestAuthorization { next in
+          if next == .authorized {
+            performSave()
+          } else {
+            DispatchQueue.main.async { completion(false) }
+          }
+        }
+      } else {
+        DispatchQueue.main.async { completion(false) }
+      }
+    }
+  }
+
+  static func presentShareSheet(fileUrl: URL, from presenter: UIViewController) {
+    DispatchQueue.main.async {
+      guard presenter.viewIfLoaded?.window != nil,
+            !presenter.isBeingDismissed,
+            presenter.presentedViewController == nil else { return }
+      let activity = UIActivityViewController(activityItems: [fileUrl], applicationActivities: nil)
+      if let pop = activity.popoverPresentationController {
+        pop.sourceView = presenter.view
+        pop.sourceRect = CGRect(
+          x: presenter.view.bounds.midX,
+          y: presenter.view.bounds.midY,
+          width: 1,
+          height: 1
+        )
+        pop.permittedArrowDirections = []
+      }
+      presenter.present(activity, animated: true)
+    }
+  }
+}
+
 @_cdecl("init_plugin_account_session")
 func initPlugin() -> Plugin {
   return AccountSessionPlugin()
@@ -181,6 +324,7 @@ public class AccountSessionPlugin: Plugin {
   private var activeObserver: NSObjectProtocol?
   private var cookieOpQueue: [(@escaping () -> Void) -> Void] = []
   private var cookieOpRunning = false
+  private var lastHostReloadAt: TimeInterval = 0
 
   private func enqueueCookieOp(_ op: @escaping (@escaping () -> Void) -> Void) {
     DispatchQueue.main.async {
@@ -299,8 +443,19 @@ public class AccountSessionPlugin: Plugin {
         wv.scrollView.setContentOffset(.zero, animated: false)
       }
       if notifyResize {
-        wv.evaluateJavaScript("window.dispatchEvent(new Event('resize')); (document.documentElement.dataset.theme || '')") { [weak wv] result, _ in
-          guard let wv = wv, let theme = result as? String, !theme.isEmpty else { return }
+        wv.evaluateJavaScript("window.dispatchEvent(new Event('resize')); (document.body && document.body.children.length > 0) ? (document.documentElement.dataset.theme || 'ok') : '__EMPTY__'") { [weak self, weak wv] result, error in
+          guard let self = self, let wv = wv else { return }
+          if error != nil || (result as? String) == "__EMPTY__" {
+            let now = Date().timeIntervalSince1970
+            if now - self.lastHostReloadAt >= 4.0, wv.url != nil, !wv.isLoading {
+              self.lastHostReloadAt = now
+              DispatchQueue.main.async {
+                wv.reload()
+              }
+            }
+            return
+          }
+          guard let theme = result as? String, theme == "dark" || theme == "light" else { return }
           let themedBg = Self.shellBackgroundColor(themeOverride: theme)
           Self.applyShellBackgroundColor(themedBg, to: wv)
         }
@@ -389,6 +544,10 @@ public class AccountSessionPlugin: Plugin {
     }
   }
 
+  @objc public func setUiTheme(_ invoke: Invoke) {
+    invoke.resolve([:])
+  }
+
   @objc public func subscribeEvents(_ invoke: Invoke) {
     do {
       let args = try invoke.parseArgs(SubscribeEventsArgs.self)
@@ -452,8 +611,11 @@ public class AccountSessionPlugin: Plugin {
             invoke.resolve()
             return
           }
-          guard let hostVC = self.resolvePresenterViewController() else {
-            invoke.reject(AccountSessionLanguage.text("无法获取 iOS 根视图控制器", "Unable to find root view controller"))
+          guard let hostVC = self.resolvePresenterViewController(),
+                hostVC.presentedViewController == nil,
+                !hostVC.isBeingDismissed,
+                !hostVC.isBeingPresented else {
+            invoke.reject(AccountSessionLanguage.text("当前页面正在切换，请稍后重试", "A view transition is in progress, please retry"))
             return
           }
           let vc = AccountWebViewController(initialSpec: spec)
@@ -845,10 +1007,11 @@ public class AccountSessionPlugin: Plugin {
       }
       let normUuid = args.uuid.lowercased()
 
-      DispatchQueue.main.async {
+      enqueueCookieOp { done in
         let (parsedCookies, replaceConflicts, _) = Self.parseIncomingCookies(args: args, defaultUrl: defaultUrl)
         if parsedCookies.isEmpty {
           invoke.reject(AccountSessionLanguage.text("未生成可写入 iOS 容器的 Cookie，请检查粘贴格式", "No valid cookies found for iOS profile. Check format."))
+          done()
           return
         }
 
@@ -861,6 +1024,7 @@ public class AccountSessionPlugin: Plugin {
               "Some cookies could not be saved to the iOS profile."
             ))
           }
+          done()
         }
         let clearHosts = args.clearHosts ?? []
         if #available(iOS 17.0, *) {
@@ -1245,9 +1409,101 @@ public class AccountSessionPlugin: Plugin {
     return generated
   }
 
+  @objc public func saveDownload(_ invoke: Invoke) {
+    do {
+      let args = try invoke.parseArgs(SaveDownloadArgs.self)
+      let rawName = args.filename.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? ""
+      let cleanName = rawName.components(separatedBy: .controlCharacters)
+        .joined()
+        .trimmingCharacters(in: CharacterSet(charactersIn: " ."))
+      guard !cleanName.isEmpty, cleanName != ".", cleanName != ".." else {
+        invoke.reject(AccountSessionLanguage.text("无效的文件名", "Invalid filename"))
+        return
+      }
+      let fmCheck = FileManager.default
+      let sourceUrl = URL(fileURLWithPath: args.source).resolvingSymlinksInPath().standardizedFileURL
+      var isDir: ObjCBool = false
+      let allowedRoots = [
+        try? fmCheck.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: false),
+        try? fmCheck.url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: false),
+        try? fmCheck.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: false),
+        fmCheck.temporaryDirectory,
+      ].compactMap { $0?.resolvingSymlinksInPath().standardizedFileURL.path }
+      let parentDir = sourceUrl.deletingLastPathComponent()
+      let parentName = parentDir.lastPathComponent
+      let inAllowedDir = (parentName == "media_cache" || parentName == "download_staging")
+        && allowedRoots.contains(where: { root in
+          let prefix = root.hasSuffix("/") ? root : root + "/"
+          return parentDir.path.hasPrefix(prefix)
+        })
+      guard inAllowedDir, fmCheck.fileExists(atPath: sourceUrl.path, isDirectory: &isDir), !isDir.boolValue else {
+        invoke.reject(AccountSessionLanguage.text("缓存文件不存在", "Cached file not found"))
+        return
+      }
+      DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+        do {
+          let fm = FileManager.default
+          let documents = try fm.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+          let directory = documents.appendingPathComponent("Downloads", isDirectory: true)
+          try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+          let baseUrl = URL(fileURLWithPath: cleanName)
+          let stem = baseUrl.deletingPathExtension().lastPathComponent
+          let suffix = baseUrl.pathExtension.isEmpty ? "" : ".\(baseUrl.pathExtension)"
+          var counter = 0
+          var destination: URL
+          while true {
+            let candidate = counter == 0 ? cleanName : "\(stem) (\(counter))\(suffix)"
+            let url = directory.appendingPathComponent(candidate, isDirectory: false)
+            do {
+              try fm.copyItem(at: sourceUrl, to: url)
+              destination = url
+              break
+            } catch let err as NSError
+              where err.domain == NSCocoaErrorDomain && err.code == NSFileWriteFileExistsError
+            {
+              counter += 1
+              continue
+            }
+          }
+          let finalName = destination.lastPathComponent
+          if let mediaKind = IosMediaSaver.photoLibraryMediaKind(
+            mimeType: args.mimeType,
+            pathExtension: destination.pathExtension
+          ) {
+            IosMediaSaver.saveMediaFileToPhotoLibrary(fileUrl: destination, kind: mediaKind) { savedToPhotos in
+              if savedToPhotos {
+                invoke.resolve(SaveDownloadResult(
+                  location: AccountSessionLanguage.text("相册 & 文件/叠号/Downloads/\(finalName)", "Photos & Files/叠号/Downloads/\(finalName)")
+                ))
+              } else {
+                if let presenter = self?.resolvePresenterViewController() {
+                  IosMediaSaver.presentShareSheet(fileUrl: destination, from: presenter)
+                }
+                invoke.resolve(SaveDownloadResult(location: "叠号/Downloads/\(finalName)"))
+              }
+            }
+          } else {
+            invoke.resolve(SaveDownloadResult(location: "叠号/Downloads/\(finalName)"))
+          }
+        } catch {
+          invoke.reject(AccountSessionLanguage.text(
+            "保存文件失败: \(error.localizedDescription)",
+            "Could not save file: \(error.localizedDescription)"
+          ))
+        }
+      }
+    } catch {
+      invoke.reject(AccountSessionLanguage.text("解析保存参数失败", "Invalid save arguments"))
+    }
+  }
+
   @objc public func scanQrCode(_ invoke: Invoke) {
     DispatchQueue.main.async { [weak self] in
-      guard let self = self, let presenter = self.resolvePresenterViewController() else {
+      guard let self = self,
+            let presenter = self.resolvePresenterViewController(),
+            presenter.presentedViewController == nil,
+            !presenter.isBeingDismissed,
+            !presenter.isBeingPresented else {
         invoke.reject(AccountSessionLanguage.text("无法打开扫码界面", "Could not open the QR scanner"))
         return
       }

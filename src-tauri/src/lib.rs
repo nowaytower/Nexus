@@ -964,8 +964,18 @@ async fn set_modal_active(
   app: AppHandle,
   mgr: State<'_, Arc<SessionManager>>,
   active: bool,
-) -> Result<ManagerSnapshot, String> {
+) -> Result<(), String> {
   mgr.set_modal_active(&app, active).await
+}
+
+#[tauri::command]
+async fn focus_manager_webview(webview: tauri::Webview) -> Result<(), String> {
+  if webview.label() != "manager" {
+    return Err("仅账号管理页可以请求焦点".to_string());
+  }
+  #[cfg(desktop)]
+  platform::focus_desktop_webview(&webview);
+  Ok(())
 }
 
 #[tauri::command]
@@ -2604,11 +2614,20 @@ async fn retry_group_message(
   group_id: String,
   msg_id: String,
   resume_commander: Option<bool>,
+  force_retry: Option<bool>,
 ) -> Result<ManagerSnapshot, String> {
   if webview.label() != "manager" {
     return Err("仅账号管理页可以重试群聊消息".to_string());
   }
-  mgr.retry_group_message(&app, group_id, msg_id, resume_commander.unwrap_or(false)).await
+  mgr
+    .retry_group_message(
+      &app,
+      group_id,
+      msg_id,
+      resume_commander.unwrap_or(false),
+      force_retry.unwrap_or(false),
+    )
+    .await
 }
 
 #[tauri::command]
@@ -3490,6 +3509,76 @@ fn try_forward_cue_callback_from_cli() -> bool {
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
+#[cfg(desktop)]
+const DEFAULT_DESKTOP_WINDOW_WIDTH: f64 = 1360.0;
+#[cfg(desktop)]
+const DEFAULT_DESKTOP_WINDOW_HEIGHT: f64 = 860.0;
+
+#[cfg(desktop)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
+struct DesktopWindowState {
+  width: f64,
+  height: f64,
+  #[serde(default)]
+  maximized: bool,
+}
+
+#[cfg(desktop)]
+fn desktop_window_state_path(app_data_dir: &std::path::Path) -> std::path::PathBuf {
+  app_data_dir.join("desktop-window-state.json")
+}
+
+#[cfg(desktop)]
+fn load_desktop_window_state(path: &std::path::Path) -> Option<DesktopWindowState> {
+  let raw = std::fs::read_to_string(path).ok()?;
+  let st: DesktopWindowState = serde_json::from_str(&raw).ok()?;
+  if !st.width.is_finite()
+    || !st.height.is_finite()
+    || !(760.0..=7680.0).contains(&st.width)
+    || !(520.0..=4320.0).contains(&st.height)
+  {
+    return None;
+  }
+  Some(st)
+}
+
+#[cfg(desktop)]
+fn save_desktop_window_state(win: &tauri::Window, path: &std::path::Path) {
+  if win.is_minimized().unwrap_or(false) || !win.is_visible().unwrap_or(true) {
+    return;
+  }
+  let maximized = win.is_maximized().unwrap_or(false);
+  let state = if maximized {
+    let prev = load_desktop_window_state(path);
+    DesktopWindowState {
+      width: prev.as_ref().map(|s| s.width).unwrap_or(DEFAULT_DESKTOP_WINDOW_WIDTH),
+      height: prev.as_ref().map(|s| s.height).unwrap_or(DEFAULT_DESKTOP_WINDOW_HEIGHT),
+      maximized: true,
+    }
+  } else {
+    let Ok(size) = win.inner_size() else {
+      return;
+    };
+    let scale = win.scale_factor().unwrap_or(1.0).max(0.5);
+    let w = (size.width as f64) / scale;
+    let h = (size.height as f64) / scale;
+    if !w.is_finite() || !h.is_finite() || w < 760.0 || h < 520.0 {
+      return;
+    }
+    DesktopWindowState {
+      width: w.round(),
+      height: h.round(),
+      maximized: false,
+    }
+  };
+  if let Some(parent) = path.parent() {
+    let _ = std::fs::create_dir_all(parent);
+  }
+  if let Ok(raw) = serde_json::to_string(&state) {
+    let _ = std::fs::write(path, raw);
+  }
+}
+
 pub fn run() {
   let _ = rustls::crypto::ring::default_provider().install_default();
   #[cfg(desktop)]
@@ -3534,6 +3623,8 @@ pub fn run() {
       let app_data_dir = resolve_app_data_dir(app.handle());
       let _ = std::fs::create_dir_all(&app_data_dir);
       let maintenance_root = app_data_dir.clone();
+      #[cfg(desktop)]
+      let win_state_path = desktop_window_state_path(&app_data_dir);
       let session_mgr = Arc::new(SessionManager::new(app_data_dir));
       #[cfg(desktop)]
       {
@@ -3559,14 +3650,18 @@ pub fn run() {
           Some(icon) => icon,
           None => tauri::image::Image::from_bytes(include_bytes!("../icons/32x32.png"))?,
         };
+        let win_state_path_tray = win_state_path.clone();
         let _tray = TrayIconBuilder::with_id("main-tray")
           .icon(tray_icon)
           .menu(&tray_menu)
           .tooltip("灵枢 · AI 助手账号切换器")
           .show_menu_on_left_click(false)
-          .on_menu_event(|app_handle, event| match event.id().as_ref() {
+          .on_menu_event(move |app_handle, event| match event.id().as_ref() {
             "tray_toggle" => SessionManager::toggle_main_window(app_handle),
             "tray_quit" => {
+              if let Some(win) = app_handle.get_window("main") {
+                save_desktop_window_state(&win, &win_state_path_tray);
+              }
               QUIT_REQUESTED.store(true, Ordering::SeqCst);
               app_handle.exit(0);
             }
@@ -3589,9 +3684,20 @@ pub fn run() {
         });
         SessionManager::register_desktop_stop_shortcut(app.handle());
 
+        let saved_win_state = load_desktop_window_state(&win_state_path);
+        let init_win_w = saved_win_state
+          .as_ref()
+          .map(|s| s.width)
+          .unwrap_or(DEFAULT_DESKTOP_WINDOW_WIDTH);
+        let init_win_h = saved_win_state
+          .as_ref()
+          .map(|s| s.height)
+          .unwrap_or(DEFAULT_DESKTOP_WINDOW_HEIGHT);
+        let restore_maximized = saved_win_state.as_ref().is_some_and(|s| s.maximized);
+
         let main_window_builder = tauri::window::WindowBuilder::new(app, "main")
           .title(APP_TITLE)
-          .inner_size(1240.0, 800.0)
+          .inner_size(init_win_w, init_win_h)
           .min_inner_size(760.0, 520.0);
         #[cfg(target_os = "macos")]
         let main_window_builder = main_window_builder
@@ -3639,9 +3745,17 @@ pub fn run() {
         #[cfg(not(windows))]
         let _ = _manager_wv.set_zoom(initial_zoom);
 
+        platform::focus_desktop_webview(&_manager_wv);
+
+        if restore_maximized {
+          let _ = main_window.maximize();
+        }
+
         let app_for_resize = app.handle().clone();
         let mgr_for_resize = Arc::clone(&session_mgr);
         let resize_seq = Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let save_win_seq = Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let win_state_path_evt = win_state_path.clone();
         let last_max_state = Arc::new(std::sync::atomic::AtomicU8::new(2));
         main_window.on_window_event(move |event| match event {
           tauri::WindowEvent::Resized(_)
@@ -3693,6 +3807,18 @@ pub fn run() {
                 mgr_inner.recompute_desktop_bounds(&app_inner).await;
               }
             });
+            let save_seq = save_win_seq.fetch_add(1, Ordering::SeqCst).wrapping_add(1);
+            let save_seq_ref = Arc::clone(&save_win_seq);
+            let app_save = app_for_resize.clone();
+            let path_save = win_state_path_evt.clone();
+            tauri::async_runtime::spawn(async move {
+              tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+              if save_seq_ref.load(Ordering::SeqCst) == save_seq {
+                if let Some(win) = app_save.get_window("main") {
+                  save_desktop_window_state(&win, &path_save);
+                }
+              }
+            });
           }
           tauri::WindowEvent::Focused(focused) => {
             mgr_for_resize.set_main_window_focused(*focused);
@@ -3711,6 +3837,9 @@ pub fn run() {
             }
           }
           tauri::WindowEvent::CloseRequested { api, .. } => {
+            if let Some(win) = app_for_resize.get_window("main") {
+              save_desktop_window_state(&win, &win_state_path_evt);
+            }
             if !QUIT_REQUESTED.load(Ordering::SeqCst) && mgr_for_resize.minimize_to_tray_enabled() {
               api.prevent_close();
               mgr_for_resize.set_main_window_focused(false);
@@ -3859,6 +3988,7 @@ pub fn run() {
       pick_download_directory,
       switch_account,
       set_modal_active,
+      focus_manager_webview,
       set_ui_zoom,
       set_desktop_drawer_open,
       set_desktop_left_pane_width,

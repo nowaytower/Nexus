@@ -168,6 +168,7 @@
     "allow-test-mcp-server",
     "allow-pick-local-attachment-files",
     "allow-stop-group-relay",
+    "allow-focus-manager-webview",
     "allow-get-data-dir-info",
     "allow-apply-data-directory",
     "allow-pick-data-directory",

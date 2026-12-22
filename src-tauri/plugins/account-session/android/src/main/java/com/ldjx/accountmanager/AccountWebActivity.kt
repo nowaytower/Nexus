@@ -4,6 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.DownloadManager
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
 import android.content.MutableContextWrapper
 import android.content.pm.PackageManager
@@ -545,7 +546,7 @@ class AccountWebActivity : AppCompatActivity() {
                     };
                   }
                   const OrigWS = window.WebSocket;
-                  const skipWsHook = ['muse.ai', 'metaaivm.com', 'ecto1usercontent.com', 'metaaiusercontent.com', 'hatch.ai', 'meta.ai', 'meta.com', 'hark.com', 'hark.ai', 'e2b.dev', 'e2b.app', 'daytona.io', 'browserbase.com', 'livekit.cloud', 'novnc.com'].some((d) => initHost === d || initHost.endsWith('.' + d));
+                  const skipWsHook = ['muse.ai', 'museai.com', 'metaaivm.com', 'ecto1usercontent.com', 'metaaiusercontent.com', 'meta-agents-apps.workers.dev', 'd2wd4rtwmj1kpu.cloudfront.net', 'hatch.ai', 'meta.ai', 'meta.com', 'hark.com', 'hark.ai', 'e2b.dev', 'e2b.app', 'daytona.io', 'browserbase.com', 'livekit.cloud', 'novnc.com'].some((d) => initHost === d || initHost.endsWith('.' + d));
                   if (!skipWsHook && typeof OrigWS === 'function') {
                     window.WebSocket = new Proxy(OrigWS, {
                       construct(target, args, newTarget) {
@@ -567,40 +568,124 @@ class AccountWebActivity : AppCompatActivity() {
         private const val BLOB_DOWNLOAD_INIT_SCRIPT = """
             (() => {
               try {
-                if (window !== window.top || window.__maamBlobDownloads) return;
+                if (window.__maamBlobDownloads) return;
                 const objectUrls = new Map();
                 const downloads = new Map();
+                const recent = new Map();
+                window.__maamObjectUrls = objectUrls;
                 window.__maamBlobDownloads = downloads;
                 const createObjectURL = URL.createObjectURL.bind(URL);
                 const revokeObjectURL = URL.revokeObjectURL.bind(URL);
                 URL.createObjectURL = (object) => {
                   const url = createObjectURL(object);
-                  if (object instanceof Blob) objectUrls.set(url, object);
+                  if (object instanceof Blob && object.size <= 67108864) {
+                    if (objectUrls.size >= 32) {
+                      const oldest = objectUrls.keys().next().value;
+                      if (oldest) objectUrls.delete(oldest);
+                    }
+                    objectUrls.set(url, object);
+                  }
                   return url;
                 };
                 URL.revokeObjectURL = (url) => {
-                  objectUrls.delete(String(url));
+                  const key = String(url);
+                  if (objectUrls.has(key)) {
+                    setTimeout(() => {
+                      objectUrls.delete(key);
+                      try { revokeObjectURL(key); } catch (_) {}
+                    }, 15000);
+                    return;
+                  }
                   return revokeObjectURL(url);
                 };
-                const remember = (link) => {
-                  const url = link?.href;
-                  if (!url || !url.startsWith('blob:')) return;
-                  const expiresAt = Date.now() + 15000;
-                  downloads.set(url, { name: link.download, blob: objectUrls.get(url), expiresAt });
+                const shouldSkipDuplicate = (key) => {
+                  const now = Date.now();
+                  const prev = recent.get(key) || 0;
+                  if (now - prev < 1500) return true;
+                  recent.set(key, now);
                   setTimeout(() => {
-                    if (downloads.get(url)?.expiresAt === expiresAt) downloads.delete(url);
-                  }, 15000);
+                    if (recent.get(key) === now) recent.delete(key);
+                  }, 2000);
+                  return false;
+                };
+                const streamBlobToBridge = (blobUrl, hintName, blobHint) => {
+                  const bridge = window.$ANDROID_DOWNLOAD_BRIDGE_NAME;
+                  if (!bridge || typeof bridge.beginDirectBlobDownload !== 'function') return false;
+                  const token = 'dl_' + Date.now() + '_' + Math.random().toString(36).slice(2);
+                  (async () => {
+                    try {
+                      let blob = blobHint || objectUrls.get(blobUrl);
+                      if (!blob) {
+                        const res = await fetch(blobUrl);
+                        if (!res.ok) throw new Error('HTTP ' + res.status);
+                        blob = await res.blob();
+                      }
+                      if (blob.size > $MAX_BLOB_DOWNLOAD_BYTES) {
+                        throw new Error('File exceeds 256MB limit');
+                      }
+                      bridge.beginDirectBlobDownload(token, hintName || '', blob.type || '');
+                      const chunkSize = 384 * 1024;
+                      let offset = 0;
+                      while (offset < blob.size) {
+                        const slice = blob.slice(offset, offset + chunkSize);
+                        const buf = await slice.arrayBuffer();
+                        const bytes = new Uint8Array(buf);
+                        let binary = '';
+                        const step = 0x8000;
+                        for (let i = 0; i < bytes.length; i += step) {
+                          binary += String.fromCharCode.apply(null, bytes.subarray(i, i + step));
+                        }
+                        bridge.appendBlobChunk(token, btoa(binary));
+                        offset += chunkSize;
+                      }
+                      bridge.finishBlobDownload(token, false);
+                    } catch (e) {
+                      try {
+                        bridge.failBlobDownload(token, (e && e.message) ? String(e.message) : 'Failed to read blob', false);
+                      } catch (_) {}
+                    }
+                  })();
+                  return true;
+                };
+                const handleAnchorDownload = (link) => {
+                  const url = link?.href;
+                  if (!url) return false;
+                  const hasDownloadAttr = link.hasAttribute('download');
+                  const isBlob = url.startsWith('blob:');
+                  const isData = url.startsWith('data:');
+                  if (!hasDownloadAttr && !isBlob && !isData) return false;
+                  const name = link.download || '';
+                  if (isBlob) {
+                    const expiresAt = Date.now() + 15000;
+                    downloads.set(url, { name, blob: objectUrls.get(url), expiresAt });
+                    setTimeout(() => {
+                      if (downloads.get(url)?.expiresAt === expiresAt) downloads.delete(url);
+                    }, 15000);
+                    if (shouldSkipDuplicate(url)) return true;
+                    return streamBlobToBridge(url, name, objectUrls.get(url));
+                  }
+                  if (isData || url.startsWith('https://') || url.startsWith('http://')) {
+                    const bridge = window.$ANDROID_DOWNLOAD_BRIDGE_NAME;
+                    if (!bridge || typeof bridge.requestDirectDownload !== 'function') return false;
+                    if (shouldSkipDuplicate(url)) return true;
+                    bridge.requestDirectDownload(url, name);
+                    return true;
+                  }
+                  return false;
                 };
                 const click = HTMLAnchorElement.prototype.click;
                 HTMLAnchorElement.prototype.click = function () {
-                  remember(this);
+                  if (handleAnchorDownload(this)) return;
                   return click.call(this);
                 };
                 document.addEventListener('click', (event) => {
                   const path = typeof event.composedPath === 'function' ? event.composedPath() : null;
                   let link = path ? path.find((el) => el instanceof HTMLAnchorElement && el.hasAttribute('href')) : null;
                   if (!link) link = event.target?.closest?.('a[href]');
-                  if (link instanceof HTMLAnchorElement) remember(link);
+                  if (link instanceof HTMLAnchorElement && handleAnchorDownload(link)) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                  }
                 }, true);
               } catch (_) {}
             })();
@@ -677,9 +762,14 @@ class AccountWebActivity : AppCompatActivity() {
                         it.equals("content-disposition", ignoreCase = true) ||
                         it.equals("rscd", ignoreCase = true) ||
                         it.equals("download", ignoreCase = true) ||
+                        it.equals("media_grant", ignoreCase = true) ||
                         it.equals("x-amz-signature", ignoreCase = true)
                 }
             ) {
+                return true
+            }
+            val pathLower = uri.path.orEmpty().lowercase()
+            if (pathLower.contains("/media/raw/") || pathLower.contains("/fs/raw/")) {
                 return true
             }
             val disp = runCatching { uri.getQueryParameter("response-content-disposition") }.getOrNull().orEmpty()
@@ -1147,9 +1237,10 @@ class AccountWebActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         AccountSessionCoordinator.attachActivity(this)
         buildNativeHierarchy()
+        val dark = isDarkUi()
         WindowCompat.getInsetsController(window, window.decorView).apply {
-            isAppearanceLightStatusBars = true
-            isAppearanceLightNavigationBars = true
+            isAppearanceLightStatusBars = !dark
+            isAppearanceLightNavigationBars = !dark
         }
 
         onBackPressedDispatcher.addCallback(
@@ -1230,9 +1321,29 @@ class AccountWebActivity : AppCompatActivity() {
         ).toInt()
     }
 
+    private fun isDarkUi(): Boolean {
+        val prefs = applicationContext.getSharedPreferences("maam_ui_prefs", Context.MODE_PRIVATE)
+        return if (prefs.contains("effective_dark")) {
+            prefs.getBoolean("effective_dark", false)
+        } else {
+            (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
+        }
+    }
+
     private fun buildNativeHierarchy() {
+        val dark = isDarkUi()
+        val rootBg = Color.parseColor(if (dark) "#0F141F" else "#F7F7F7")
+        val topBarBg = Color.parseColor(if (dark) "#151B28" else "#EDEDED")
+        val titleColor = Color.parseColor(if (dark) "#F1F5F9" else "#191919")
+        val btnTextColor = Color.parseColor(if (dark) "#E2E8F0" else "#191919")
+        val popupBg = Color.parseColor(if (dark) "#0F141F" else "#FFFFFF")
+        val popupHeaderBg = Color.parseColor(if (dark) "#151B28" else "#F2F5FA")
+        val primaryTextColor = Color.parseColor(if (dark) "#F1F5F9" else "#111827")
+        val bannerBg = Color.parseColor(if (dark) "#182133" else "#FFFFFF")
+        val bannerStroke = Color.parseColor(if (dark) "#334155" else "#CBD5E1")
+
         val root = FrameLayout(this).apply {
-            setBackgroundColor(Color.parseColor("#F7F7F7"))
+            setBackgroundColor(rootBg)
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -1250,7 +1361,7 @@ class AccountWebActivity : AppCompatActivity() {
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(Color.parseColor("#EDEDED"))
+            setBackgroundColor(topBarBg)
             setPadding(dp(10), dp(6), dp(12), dp(6))
             minimumHeight = dp(52)
             layoutParams = LinearLayout.LayoutParams(
@@ -1262,6 +1373,13 @@ class AccountWebActivity : AppCompatActivity() {
         backBtn = Button(this).apply {
             textSize = 13f
             isAllCaps = false
+            setTextColor(btnTextColor)
+            if (dark) {
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#1E293B"))
+                    cornerRadius = dp(8).toFloat()
+                }
+            }
             setOnClickListener {
                 if (popupWebView != null) {
                     destroyPopupWebView()
@@ -1272,7 +1390,7 @@ class AccountWebActivity : AppCompatActivity() {
         }
 
         headerTitleView = TextView(this).apply {
-            setTextColor(Color.parseColor("#191919"))
+            setTextColor(titleColor)
             textSize = 15f
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
@@ -1287,6 +1405,13 @@ class AccountWebActivity : AppCompatActivity() {
         refreshBtn = Button(this).apply {
             textSize = 13f
             isAllCaps = false
+            setTextColor(btnTextColor)
+            if (dark) {
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#1E293B"))
+                    cornerRadius = dp(8).toFloat()
+                }
+            }
             setOnClickListener {
                 val target = popupWebView ?: mainWebView
                 if (target != null) {
@@ -1334,7 +1459,7 @@ class AccountWebActivity : AppCompatActivity() {
         popupOverlayRoot = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
-            setBackgroundColor(Color.WHITE)
+            setBackgroundColor(popupBg)
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -1344,7 +1469,7 @@ class AccountWebActivity : AppCompatActivity() {
         val popupHeader = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(Color.parseColor("#F2F5FA"))
+            setBackgroundColor(popupHeaderBg)
             setPadding(dp(12), dp(6), dp(10), dp(6))
             minimumHeight = dp(48)
             layoutParams = LinearLayout.LayoutParams(
@@ -1355,7 +1480,7 @@ class AccountWebActivity : AppCompatActivity() {
 
         popupDomainLabel = TextView(this).apply {
             text = ""
-            setTextColor(Color.parseColor("#111827"))
+            setTextColor(primaryTextColor)
             textSize = 13f
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
@@ -1369,6 +1494,7 @@ class AccountWebActivity : AppCompatActivity() {
         closePopupBtn = Button(this).apply {
             textSize = 12f
             isAllCaps = false
+            setTextColor(btnTextColor)
             setOnClickListener {
                 destroyPopupWebView()
             }
@@ -1395,9 +1521,9 @@ class AccountWebActivity : AppCompatActivity() {
             setPadding(dp(12), dp(8), dp(8), dp(8))
             elevation = dp(6).toFloat()
             background = GradientDrawable().apply {
-                setColor(Color.WHITE)
+                setColor(bannerBg)
                 cornerRadius = dp(12).toFloat()
-                setStroke(dp(1), Color.parseColor("#CBD5E1"))
+                setStroke(dp(1), bannerStroke)
             }
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -1410,7 +1536,7 @@ class AccountWebActivity : AppCompatActivity() {
 
         downloadBannerText = TextView(this).apply {
             text = ""
-            setTextColor(Color.parseColor("#111827"))
+            setTextColor(primaryTextColor)
             textSize = 12.5f
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
@@ -1606,6 +1732,9 @@ class AccountWebActivity : AppCompatActivity() {
                     view: WebView,
                     request: WebResourceRequest,
                 ): Boolean {
+                    if (tryHandleOAuthCallbackUri(spec, request.url)) {
+                        return true
+                    }
                     val scheme = request.url?.scheme?.lowercase() ?: ""
                     if (scheme !in setOf("http", "https", "about", "blob", "data")) {
                         return true
@@ -1646,6 +1775,7 @@ class AccountWebActivity : AppCompatActivity() {
 
                 override fun onPageFinished(view: WebView, url: String?) {
                     if (!ownsMainView(view, spec)) return
+                    view.evaluateJavascript(BLOB_DOWNLOAD_INIT_SCRIPT, null)
                     snapshotLegacyVaultIfNeeded(spec, url)
                     spec.desktopBridgeScript?.takeIf { it.isNotBlank() }?.let { bridgeJs ->
                         view.evaluateJavascript(bridgeJs, null)
@@ -1916,6 +2046,9 @@ class AccountWebActivity : AppCompatActivity() {
                 view: WebView,
                 request: WebResourceRequest,
             ): Boolean {
+                if (tryHandleOAuthCallbackUri(spec, request.url)) {
+                    return true
+                }
                 val scheme = request.url?.scheme?.lowercase() ?: ""
                 if (scheme !in setOf("http", "https", "about", "blob", "data")) {
                     return true
@@ -2221,6 +2354,7 @@ class AccountWebActivity : AppCompatActivity() {
             view.visibility = View.INVISIBLE
             view.clearFocus()
             view.setOnTouchListener(null)
+            view.setOnLongClickListener(null)
             view.webChromeClient = null
             RecentAccountPages.park(view, spec)
         } else {
@@ -2305,6 +2439,27 @@ class AccountWebActivity : AppCompatActivity() {
         wv.setDownloadListener(DownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
             handleDownloadRequest(wv, spec, url, userAgent, contentDisposition, mimeType, isPopup)
         })
+        wv.setOnLongClickListener {
+            val hit = wv.hitTestResult
+            val extra = hit.extra?.trim().orEmpty()
+            val isImageHit = (hit.type == WebView.HitTestResult.IMAGE_TYPE ||
+                hit.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE) &&
+                (extra.startsWith("https://", ignoreCase = true) ||
+                    extra.startsWith("http://", ignoreCase = true) ||
+                    extra.startsWith("data:", ignoreCase = true) ||
+                    extra.startsWith("blob:", ignoreCase = true))
+            if (!isImageHit || isFinishing || isDestroyed) {
+                return@setOnLongClickListener false
+            }
+            AlertDialog.Builder(this)
+                .setItems(arrayOf(AccountSessionLanguage.text("保存图片", "Save image"))) { _, _ ->
+                    if (currentSpec !== spec || isFinishing || isDestroyed) return@setItems
+                    val ua = runCatching { wv.settings.userAgentString }.getOrNull()
+                    handleDownloadRequest(wv, spec, extra, ua, null, null, isPopup)
+                }
+                .show()
+            true
+        }
     }
 
     private fun handleWebPermissionRequest(request: PermissionRequest) {
@@ -2351,6 +2506,27 @@ class AccountWebActivity : AppCompatActivity() {
         mediaPermissionLauncher.launch(missingPerms.toTypedArray())
     }
 
+    private fun tryHandleOAuthCallbackUri(spec: AndroidAccountSessionSpec, uri: Uri?): Boolean {
+        if (uri == null) return false
+        val scheme = uri.scheme?.lowercase() ?: return false
+        val resolvedUrl = when (scheme) {
+            "cue", "cuedev", "hark-desktop" -> uri.toString().trim()
+            "intent" -> runCatching {
+                val parsed = Intent.parseUri(uri.toString(), Intent.URI_INTENT_SCHEME)
+                val target = parsed.dataString?.trim().orEmpty()
+                val targetScheme = parsed.data?.scheme?.lowercase() ?: ""
+                if (targetScheme in setOf("cue", "cuedev", "hark-desktop")) target else ""
+            }.getOrDefault("")
+            else -> ""
+        }
+        if (resolvedUrl.isEmpty()) return false
+        AccountSessionCoordinator.emitOAuthCallback(applicationContext, resolvedUrl)
+        if (spec.providerId.equals("cue", ignoreCase = true) || spec.providerId.equals("hark", ignoreCase = true)) {
+            closeAndFinishFromManager()
+        }
+        return true
+    }
+
     private fun decideMainFrameOverride(
         view: WebView,
         spec: AndroidAccountSessionSpec,
@@ -2389,7 +2565,7 @@ class AccountWebActivity : AppCompatActivity() {
             return true
         }
         val allowed = AccountSessionCoordinator.hostMatchesAllowed(uri, spec.allowedHosts)
-        val downloadHint = shouldInterceptUrlAsDownload(uri, checkExtension = request.isRedirect || !allowed)
+        val downloadHint = shouldInterceptUrlAsDownload(uri, checkExtension = request.isRedirect || !allowed || isPopup)
         val sourceUrl = if (isPopup && popupOverlayRoot.visibility != View.VISIBLE) mainWebView?.url else view.url
         val probeAttachment = !allowed && !downloadHint && uri.scheme.equals("https", ignoreCase = true) &&
             request.method == "GET" && (request.hasGesture() || request.isRedirect || isPopup) &&
@@ -2692,7 +2868,7 @@ class AccountWebActivity : AppCompatActivity() {
                   const request = pending?.get(blobUrl);
                   pending?.delete(blobUrl);
                   const hintName = request?.name || '';
-                  let blob = request?.blob;
+                  let blob = request?.blob || window.__maamObjectUrls?.get(blobUrl);
                   if (!blob) {
                     const response = await fetch(blobUrl);
                     if (!response.ok) throw new Error('HTTP ' + response.status);
@@ -2730,6 +2906,46 @@ class AccountWebActivity : AppCompatActivity() {
     }
 
     private inner class AndroidBlobDownloadBridge {
+        @JavascriptInterface
+        fun requestDirectDownload(url: String, filename: String) {
+            val cleanedUrl = url.trim()
+            if (cleanedUrl.isEmpty()) return
+            uiHandler.post {
+                val spec = currentSpec ?: return@post
+                val view = if (popupOverlayRoot.visibility == View.VISIBLE && popupWebView != null) {
+                    popupWebView
+                } else {
+                    mainWebView
+                } ?: return@post
+                val isPopup = view === popupWebView
+                val cleanName = filename.trim().replace("\"", "_")
+                val disposition = if (cleanName.isNotEmpty()) "attachment; filename=\"$cleanName\"" else null
+                handleDownloadRequest(
+                    view = view,
+                    spec = spec,
+                    url = cleanedUrl,
+                    userAgent = view.settings.userAgentString,
+                    contentDisposition = disposition,
+                    mimeType = null,
+                    isPopup = isPopup,
+                )
+            }
+        }
+
+        @JavascriptInterface
+        fun beginDirectBlobDownload(token: String, hintName: String, mimeType: String) {
+            val gen = activeSessionGeneration.get()
+            val defaultName = sanitizeDownloadFilename(hintName.trim().ifEmpty { null }, mimeType)
+            synchronized(blobLock) {
+                pendingBlobTokens[token] = BlobInitMeta(
+                    generation = gen,
+                    defaultName = defaultName,
+                    fallbackMime = mimeType.trim(),
+                )
+            }
+            beginBlobDownload(token, hintName, mimeType)
+        }
+
         @JavascriptInterface
         fun beginBlobDownload(token: String, hintName: String, mimeType: String) {
             val meta = synchronized(blobLock) {
@@ -3017,10 +3233,10 @@ class AccountWebActivity : AppCompatActivity() {
             lastDownloadedUri = saved.openUri
             lastDownloadedMime = saved.mimeType
             lastDownloadedFallbackDir = saved.directory
-            val prefix = if (saved.publicDownloads) {
-                AccountSessionLanguage.text("已保存到「下载」：", "Saved to Downloads: ")
-            } else {
-                AccountSessionLanguage.text("已保存（应用下载目录）：", "Saved to app downloads: ")
+            val prefix = when {
+                saved.inGallery -> AccountSessionLanguage.text("已保存到相册：", "Saved to Photos: ")
+                saved.publicDownloads -> AccountSessionLanguage.text("已保存到「下载」：", "Saved to Downloads: ")
+                else -> AccountSessionLanguage.text("已保存（应用下载目录）：", "Saved to app downloads: ")
             }
             showDownloadStatus(
                 text = "$prefix${saved.filename}",

@@ -295,6 +295,16 @@ pub fn build_webview_desktop_bridge_js(
   format!(
     r#"(function() {{
   try {{
+    var isTopFrame = false;
+    try {{
+      isTopFrame = (window.self === window.top) && (window.parent === window) && !window.frameElement;
+    }} catch (_) {{
+      isTopFrame = false;
+    }}
+    if (!isTopFrame) return;
+    var pageProto = '';
+    try {{ pageProto = String(window.location && window.location.protocol || '').toLowerCase(); }} catch (_) {{}}
+    if (pageProto !== 'http:' && pageProto !== 'https:') return;
     var hosts = {hosts_json};
     var protocolHint = {protocol_json};
     var isDesktop = {desktop_flag};
@@ -776,54 +786,18 @@ pub fn build_webview_desktop_bridge_js(
     }};
 
     function ensureBadge() {{
-      if (!document.body) return;
-      var old = document.querySelector('[data-dh-pill]');
-      if (old) old.remove();
-      if (!window.__diehaoDesktopHosts || !window.__diehaoDesktopHosts.length) return;
-      var pill = document.createElement('div');
-      pill.setAttribute('data-dh-pill', '1');
-      pill.style.cssText = 'position:fixed;top:10px;right:10px;z-index:99999;font-family:-apple-system,BlinkMacSystemFont,sans-serif;';
-      var btn = document.createElement('button');
-      btn.type = 'button';
-      btn.textContent = isDesktop && window.__diehaoDesktopHosts.length === 1
-        ? '💻 控电脑已开启'
-        : ('💻 ' + window.__diehaoDesktopHosts.length + '台电脑在线');
-      btn.style.cssText = 'padding:4px 9px;border-radius:999px;border:1px solid rgba(37,99,235,0.35);background:rgba(255,255,255,0.92);backdrop-filter:blur(8px);color:#1d4ed8;font-size:11px;font-weight:600;box-shadow:0 2px 8px rgba(0,0,0,0.08);cursor:pointer;';
-      var pop = document.createElement('div');
-      pop.style.cssText = 'display:none;margin-top:6px;width:248px;padding:10px;border-radius:12px;border:1px solid #e2e8f0;background:#fff;box-shadow:0 8px 24px rgba(15,23,42,0.16);color:#0f172a;font-size:12px;';
-      btn.onclick = function() {{
-        pop.style.display = pop.style.display === 'none' ? 'block' : 'none';
-      }};
-      var popTitle = document.createElement('div');
-      popTitle.style.cssText = 'font-weight:600;margin-bottom:4px;';
-      popTitle.textContent = '可操控电脑设备';
-      pop.appendChild(popTitle);
-      window.__diehaoDesktopHosts.forEach(function(h) {{
-        var row = document.createElement('div');
-        row.style.cssText = 'padding:3px 0;border-bottom:1px solid #f1f5f9;';
-        row.textContent = '• ' + String(h.name || '') + ' (' + String(h.platform || '') + ')';
-        pop.appendChild(row);
-      }});
-      var tipRow = document.createElement('div');
-      tipRow.style.cssText = 'margin-top:6px;font-size:11px;color:#64748b;line-height:1.4;';
-      tipRow.textContent = '网页 AI 输出 ```diehao-desktop 代码块后，灵枢将自动截获执行并回传结果。';
-      pop.appendChild(tipRow);
-      var injectBtn = document.createElement('button');
-      injectBtn.type = 'button';
-      injectBtn.textContent = '注入控电脑协议到当前输入框';
-      injectBtn.style.cssText = 'margin-top:8px;width:100%;padding:6px;border:none;border-radius:8px;background:#2563eb;color:#fff;font-size:12px;font-weight:600;cursor:pointer;';
-      injectBtn.onclick = function() {{
-        var inp = findChatInput();
-        var curVal = inp ? (inp.value || inp.textContent || '').trim() : '';
-        var combined = window.__diehaoDesktopProtocolHint + (curVal ? ('\n\n我的指令：' + curVal) : '\n\n请先等待我描述具体要电脑做的事。');
-        fillInputElement(inp, combined);
-        pop.style.display = 'none';
-      }};
-      pop.appendChild(injectBtn);
-      pill.appendChild(btn);
-      pill.appendChild(pop);
-      document.body.appendChild(pill);
+      var olds = document.querySelectorAll('[data-dh-pill]');
+      for (var oi = 0; oi < olds.length; oi++) olds[oi].remove();
     }}
+
+    window.__diehaoInjectProtocolHint = function() {{
+      var inp = findChatInput();
+      if (!inp) return false;
+      var curVal = (inp.value || inp.textContent || '').trim();
+      var combined = window.__diehaoDesktopProtocolHint + (curVal ? ('\n\n我的指令：' + curVal) : '\n\n请先等待我描述具体要电脑做的事。');
+      fillInputElement(inp, combined);
+      return true;
+    }};
 
     window.__diehaoUpdateHosts = function(newHosts, newHint) {{
       window.__diehaoDesktopHosts = newHosts || [];

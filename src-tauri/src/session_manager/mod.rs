@@ -50,7 +50,7 @@ const AUTO_ROUTE_STICKY_MAX_USED_PCT: u8 = 85;
 const AUTO_ROUTE_COOLDOWN_MS: u64 = 120_000;
 const LEFT_PANE_WIDTH: f64 = 340.0;
 #[cfg_attr(not(desktop), allow(dead_code))]
-const DESKTOP_WEBVIEW_TOP_OFFSET: f64 = 52.0;
+const DESKTOP_WEBVIEW_TOP_OFFSET: f64 = 130.0;
 #[cfg(desktop)]
 const DESKTOP_RIGHT_DRAWER_WIDTH: f64 = 258.0;
 #[cfg(desktop)]
@@ -58,6 +58,29 @@ const GROUP_MAX_CONCURRENT_WORKERS: usize = 6;
 #[cfg(desktop)]
 const MAX_CONCURRENT_PREWARMS: usize = 3;
 
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum CloudAutoPushOutcome {
+  Skipped,
+  Succeeded,
+  RetryableError,
+  FatalPassphrase(String),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum CloudAutoPushTrigger {
+  Dirty,
+  Periodic,
+  Immediate,
+}
+
+#[derive(Default)]
+pub(super) struct CloudAutoPushState {
+  last_push_at: Option<std::time::Instant>,
+  consecutive_failures: u32,
+  next_retry_at: Option<std::time::Instant>,
+  fatal_passphrase: Option<String>,
+}
 
 mod webview_scripts;
 use webview_scripts::*;
@@ -503,7 +526,6 @@ pub(crate) struct InnerState {
   cookie_checked_at: HashMap<AccountKey, u64>,
   #[cfg(desktop)]
   in_flight_group_members: HashMap<AccountKey, usize>,
-  in_flight_protocol_muse: HashMap<AccountKey, usize>,
   recent_muse_activity_ms: HashMap<AccountKey, u64>,
   group_context_synced: HashMap<(String, AccountKey), (u64, u64)>,
   group_member_context_ids: HashMap<(String, AccountKey), HashSet<String>>,
@@ -1001,17 +1023,37 @@ pub(crate) async fn auto_resolve_protocol_approvals(
     };
 
     let next_outcome = if provider_id.is_muse() {
-      crate::protocol_muse::resolve_approval_and_resume_in_session(
+      let muse_sid = last_thread_url
+        .as_deref()
+        .and_then(crate::protocol_muse::parse_muse_session_id_from_thread_url)
+        .or_else(|| {
+          approval
+            .conversation_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToString::to_string)
+        });
+      let pick_fn = |req: &DirectApprovalRequest| {
+        pick_protocol_auto_approve_decision(&ProviderId::muse(), req)
+      };
+      let inline_aa = crate::protocol_muse::MuseInlineAutoApprove {
+        enabled: auto_approve_flag,
+        max_rounds: MAX_PROTOCOL_AUTO_APPROVALS,
+        pick_decision: &pick_fn,
+      };
+      Box::pin(crate::protocol_muse::resolve_approval_and_resume_in_session_with_auto_approve(
         proxy_url,
         cookie_header,
-        approval.conversation_id.as_deref(),
+        muse_sid.as_deref(),
         &approval.approval_id,
         &decision,
         approval.message_revision,
         approval.allow_always_scope.as_deref(),
         Some(&seen_ids),
         step_tx,
-      )
+        Some(&inline_aa),
+      ))
       .await
     } else {
       let cid = approval
@@ -1026,13 +1068,14 @@ pub(crate) async fn auto_resolve_protocol_approvals(
         })
         .unwrap_or_default();
       let did = approval.dispatch_id.as_deref().unwrap_or("");
-      crate::protocol_hark::resolve_approval_and_resume(
+      crate::protocol_hark::resolve_approval_and_resume_with_ignored(
         proxy_url,
         cookie_header,
         &cid,
         did,
         &approval.approval_id,
         &decision,
+        Some(&seen_ids),
         step_tx,
       )
       .await
@@ -1173,7 +1216,10 @@ pub struct SessionManager {
   last_pushed_mutation_version: AtomicU64,
   auth_sync_push_seq: AtomicU64,
   last_resume_pull_ms: AtomicU64,
+  last_events_resume_pull_ms: AtomicU64,
   webdav_sync_lock: tokio::sync::Mutex<()>,
+  cloud_push_state: std::sync::Mutex<CloudAutoPushState>,
+  sync_cookie_cache: std::sync::Mutex<HashMap<String, Vec<crate::platform::ImportedCookieSpec>>>,
   #[cfg(desktop)]
   download_counter: AtomicU64,
   #[cfg(desktop)]
@@ -1196,6 +1242,7 @@ pub struct SessionManager {
   cue_listeners: std::sync::Mutex<HashMap<String, tokio::sync::watch::Sender<bool>>>,
   pub(crate) cue_account_turn_locks: std::sync::Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
   group_cue_watchers: std::sync::Mutex<HashMap<(String, String), tokio::sync::watch::Sender<bool>>>,
+  group_muse_watchers: std::sync::Mutex<HashMap<(String, String), tokio::sync::watch::Sender<bool>>>,
   dot_followup_watchers: std::sync::Mutex<HashMap<String, (String, tokio::sync::watch::Sender<bool>)>>,
   group_webview_interactions:
     std::sync::Mutex<HashMap<String, tokio::sync::oneshot::Sender<(String, Option<String>)>>>,
@@ -1211,7 +1258,35 @@ pub struct SessionManager {
   self_hosted_rt: Arc<crate::self_hosted_sync::SelfHostedRealtimeRuntime>,
   snapshot_emit: Arc<snapshot_emit::SnapshotEmitCoalescer>,
   group_stop_versions: std::sync::Mutex<HashMap<String, u64>>,
+  in_flight_protocol_muse: std::sync::Mutex<HashMap<AccountKey, usize>>,
   pub(crate) inner: Mutex<InnerState>,
+}
+
+struct MuseInFlightGuard<'a> {
+  map: &'a std::sync::Mutex<HashMap<AccountKey, usize>>,
+  key: AccountKey,
+}
+
+impl<'a> MuseInFlightGuard<'a> {
+  fn enter(map: &'a std::sync::Mutex<HashMap<AccountKey, usize>>, key: AccountKey) -> Self {
+    if let Ok(mut guard) = map.lock() {
+      *guard.entry(key.clone()).or_insert(0) += 1;
+    }
+    Self { map, key }
+  }
+}
+
+impl Drop for MuseInFlightGuard<'_> {
+  fn drop(&mut self) {
+    if let Ok(mut guard) = self.map.lock() {
+      if let Some(cnt) = guard.get_mut(&self.key) {
+        *cnt = cnt.saturating_sub(1);
+        if *cnt == 0 {
+          guard.remove(&self.key);
+        }
+      }
+    }
+  }
 }
 
 impl SessionManager {
@@ -1340,7 +1415,10 @@ impl SessionManager {
       last_pushed_mutation_version: AtomicU64::new(0),
       auth_sync_push_seq: AtomicU64::new(0),
       last_resume_pull_ms: AtomicU64::new(0),
+      last_events_resume_pull_ms: AtomicU64::new(0),
       webdav_sync_lock: tokio::sync::Mutex::new(()),
+      cloud_push_state: std::sync::Mutex::new(CloudAutoPushState::default()),
+      sync_cookie_cache: std::sync::Mutex::new(HashMap::new()),
       #[cfg(desktop)]
       download_counter: AtomicU64::new(1),
       #[cfg(desktop)]
@@ -1362,6 +1440,7 @@ impl SessionManager {
       cue_listeners: std::sync::Mutex::new(HashMap::new()),
       cue_account_turn_locks: std::sync::Mutex::new(HashMap::new()),
       group_cue_watchers: std::sync::Mutex::new(HashMap::new()),
+      group_muse_watchers: std::sync::Mutex::new(HashMap::new()),
       dot_followup_watchers: std::sync::Mutex::new(HashMap::new()),
       group_webview_interactions: std::sync::Mutex::new(HashMap::new()),
       remote_tool_waiters: std::sync::Mutex::new(HashMap::new()),
@@ -1374,6 +1453,7 @@ impl SessionManager {
       self_hosted_rt,
       snapshot_emit: Arc::new(snapshot_emit::SnapshotEmitCoalescer::new()),
       group_stop_versions: std::sync::Mutex::new(HashMap::new()),
+      in_flight_protocol_muse: std::sync::Mutex::new(HashMap::new()),
       inner: Mutex::new(InnerState {
         storage: loaded.storage,
         app_data_dir,
@@ -1390,7 +1470,6 @@ impl SessionManager {
         cookie_checked_at: HashMap::new(),
         #[cfg(desktop)]
         in_flight_group_members: HashMap::new(),
-        in_flight_protocol_muse: HashMap::new(),
         recent_muse_activity_ms: HashMap::new(),
         group_context_synced: HashMap::new(),
         group_member_context_ids: HashMap::new(),
@@ -1416,8 +1495,8 @@ impl SessionManager {
         desktop_top_offset: DESKTOP_WEBVIEW_TOP_OFFSET,
         desktop_right_inset: 0.0,
         desktop_bottom_inset: 0.0,
-        desktop_css_zoom_x: 1.0,
-        desktop_css_zoom_y: 1.0,
+        desktop_css_zoom_x: (initial_ui_zoom as f64) / 100.0,
+        desktop_css_zoom_y: (initial_ui_zoom as f64) / 100.0,
         #[cfg(desktop)]
         desktop_extra_webviews: Vec::new(),
         #[cfg(desktop)]
@@ -1495,12 +1574,9 @@ impl SessionManager {
     checkpoint: Option<crate::protocol_client::SubmissionCheckpoint<'_, bool>>,
   ) -> crate::protocol_client::ProtocolOutcome<crate::protocol_client::ProtocolReply> {
     let base_key = base_account_key(key);
+    let _in_flight_guard = MuseInFlightGuard::enter(&self.in_flight_protocol_muse, base_key.clone());
     {
       let mut locked = self.inner.lock().await;
-      *locked
-        .in_flight_protocol_muse
-        .entry(base_key.clone())
-        .or_insert(0) += 1;
       locked.recent_muse_activity_ms.insert(base_key.clone(), now_ms());
     }
     let muse_auto = crate::protocol_muse::MuseInlineAutoApprove {
@@ -1508,7 +1584,7 @@ impl SessionManager {
       max_rounds: MAX_PROTOCOL_AUTO_APPROVALS,
       pick_decision: &pick_muse_auto_approve_decision,
     };
-    let res = crate::protocol_muse::send_and_stream_reply_with_auto_approve(
+    let res = Box::pin(crate::protocol_muse::send_and_stream_reply_with_auto_approve(
       proxy_url,
       cookie_header,
       prompt,
@@ -1516,15 +1592,10 @@ impl SessionManager {
       progress_tx,
       Some(&muse_auto),
       checkpoint,
-    )
+    ))
     .await;
+    drop(_in_flight_guard);
     let mut locked = self.inner.lock().await;
-    if let Some(cnt) = locked.in_flight_protocol_muse.get_mut(&base_key) {
-      *cnt = cnt.saturating_sub(1);
-      if *cnt == 0 {
-        locked.in_flight_protocol_muse.remove(&base_key);
-      }
-    }
     let now = now_ms();
     locked.recent_muse_activity_ms.insert(base_key, now);
     locked
@@ -1546,12 +1617,9 @@ impl SessionManager {
     checkpoint: Option<crate::protocol_client::SubmissionCheckpoint<'_, bool>>,
   ) -> crate::protocol_client::ProtocolOutcome<crate::protocol_client::ProtocolReply> {
     let base_key = base_account_key(key);
+    let _in_flight_guard = MuseInFlightGuard::enter(&self.in_flight_protocol_muse, base_key.clone());
     {
       let mut locked = self.inner.lock().await;
-      *locked
-        .in_flight_protocol_muse
-        .entry(base_key.clone())
-        .or_insert(0) += 1;
       locked.recent_muse_activity_ms.insert(base_key.clone(), now_ms());
     }
     let muse_auto = crate::protocol_muse::MuseInlineAutoApprove {
@@ -1559,7 +1627,7 @@ impl SessionManager {
       max_rounds: MAX_PROTOCOL_AUTO_APPROVALS,
       pick_decision: &pick_muse_auto_approve_decision,
     };
-    let res = crate::protocol_muse::send_side_chat_stream_reply(
+    let res = Box::pin(crate::protocol_muse::send_side_chat_stream_reply(
       &key.uuid,
       title,
       proxy_url,
@@ -1569,15 +1637,10 @@ impl SessionManager {
       progress_tx,
       Some(&muse_auto),
       checkpoint,
-    )
+    ))
     .await;
+    drop(_in_flight_guard);
     let mut locked = self.inner.lock().await;
-    if let Some(cnt) = locked.in_flight_protocol_muse.get_mut(&base_key) {
-      *cnt = cnt.saturating_sub(1);
-      if *cnt == 0 {
-        locked.in_flight_protocol_muse.remove(&base_key);
-      }
-    }
     let now = now_ms();
     locked.recent_muse_activity_ms.insert(base_key, now);
     locked
@@ -1600,12 +1663,9 @@ impl SessionManager {
     checkpoint: Option<crate::protocol_client::SubmissionCheckpoint<'_, bool>>,
   ) -> crate::protocol_client::ProtocolOutcome<crate::protocol_client::ProtocolReply> {
     let base_key = base_account_key(key);
+    let _in_flight_guard = MuseInFlightGuard::enter(&self.in_flight_protocol_muse, base_key.clone());
     {
       let mut locked = self.inner.lock().await;
-      *locked
-        .in_flight_protocol_muse
-        .entry(base_key.clone())
-        .or_insert(0) += 1;
       locked.recent_muse_activity_ms.insert(base_key.clone(), now_ms());
     }
     let muse_auto = crate::protocol_muse::MuseInlineAutoApprove {
@@ -1613,7 +1673,7 @@ impl SessionManager {
       max_rounds: MAX_PROTOCOL_AUTO_APPROVALS,
       pick_decision: &pick_muse_auto_approve_decision,
     };
-    let res = crate::protocol_muse::send_group_session_stream_reply(
+    let res = Box::pin(crate::protocol_muse::send_group_session_stream_reply(
       &key.uuid,
       group_title,
       bound_thread_url,
@@ -1624,15 +1684,58 @@ impl SessionManager {
       progress_tx,
       Some(&muse_auto),
       checkpoint,
-    )
+    ))
     .await;
+    drop(_in_flight_guard);
     let mut locked = self.inner.lock().await;
-    if let Some(cnt) = locked.in_flight_protocol_muse.get_mut(&base_key) {
-      *cnt = cnt.saturating_sub(1);
-      if *cnt == 0 {
-        locked.in_flight_protocol_muse.remove(&base_key);
-      }
+    let now = now_ms();
+    locked.recent_muse_activity_ms.insert(base_key, now);
+    locked
+      .recent_muse_activity_ms
+      .retain(|_, ts| now.saturating_sub(*ts) <= 300_000);
+    res
+  }
+
+  #[allow(clippy::too_many_arguments)]
+  pub(crate) async fn resolve_muse_approval_with_tracking(
+    &self,
+    key: &AccountKey,
+    proxy_url: Option<&Url>,
+    cookie_header: &str,
+    session_id: Option<&str>,
+    approval_id: &str,
+    decision: &str,
+    expected_message_revision: Option<i64>,
+    allow_always_scope: Option<&str>,
+    progress_tx: Option<tokio::sync::mpsc::UnboundedSender<String>>,
+    allow_inline_auto: bool,
+  ) -> crate::protocol_client::ProtocolOutcome<crate::protocol_client::ProtocolReply> {
+    let base_key = base_account_key(key);
+    let _in_flight_guard = MuseInFlightGuard::enter(&self.in_flight_protocol_muse, base_key.clone());
+    {
+      let mut locked = self.inner.lock().await;
+      locked.recent_muse_activity_ms.insert(base_key.clone(), now_ms());
     }
+    let muse_auto = crate::protocol_muse::MuseInlineAutoApprove {
+      enabled: &self.auto_approve,
+      max_rounds: MAX_PROTOCOL_AUTO_APPROVALS,
+      pick_decision: &pick_muse_auto_approve_decision,
+    };
+    let res = Box::pin(crate::protocol_muse::resolve_approval_and_resume_in_session_with_auto_approve(
+      proxy_url,
+      cookie_header,
+      session_id,
+      approval_id,
+      decision,
+      expected_message_revision,
+      allow_always_scope,
+      None,
+      progress_tx,
+      allow_inline_auto.then_some(&muse_auto),
+    ))
+    .await;
+    drop(_in_flight_guard);
+    let mut locked = self.inner.lock().await;
     let now = now_ms();
     locked.recent_muse_activity_ms.insert(base_key, now);
     locked
@@ -1644,10 +1747,12 @@ impl SessionManager {
   fn start_webview_auto_approve_watcher(self: &Arc<Self>, app: AppHandle) {
     let mgr = Arc::clone(self);
     tauri::async_runtime::spawn(async move {
-      let triggered_waiting: Arc<std::sync::Mutex<HashSet<(String, String)>>> =
-        Arc::new(std::sync::Mutex::new(HashSet::new()));
+      let triggered_waiting: Arc<std::sync::Mutex<HashMap<(String, String), std::time::Instant>>> =
+        Arc::new(std::sync::Mutex::new(HashMap::new()));
       let msg_auto_counts: Arc<std::sync::Mutex<HashMap<String, usize>>> =
         Arc::new(std::sync::Mutex::new(HashMap::new()));
+      let mut idle_empty_polls: u32 = 0;
+      let mut last_active_muse_key: Option<AccountKey> = None;
       loop {
         if !mgr.auto_approve.load(Ordering::SeqCst) {
           if let Ok(mut g) = triggered_waiting.lock() {
@@ -1656,10 +1761,13 @@ impl SessionManager {
           if let Ok(mut c) = msg_auto_counts.lock() {
             c.clear();
           }
-          tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+          idle_empty_polls = 0;
+          last_active_muse_key = None;
+          tokio::time::sleep(std::time::Duration::from_secs(2)).await;
           continue;
         }
         if let Ok(mut g) = triggered_waiting.lock() {
+          g.retain(|_, ts| ts.elapsed() < std::time::Duration::from_secs(120));
           if g.len() > 256 {
             g.clear();
           }
@@ -1670,13 +1778,24 @@ impl SessionManager {
           }
         }
         let now = now_ms();
-        let (targets, pending_group_approvals, pending_direct_approvals, resolving_muse_accounts) = {
+        let (
+          targets,
+          pending_group_approvals,
+          pending_direct_approvals,
+          resolving_muse_accounts,
+          active_muse_key,
+          has_hot_muse_activity,
+        ) = {
           let locked = mgr.inner.lock().await;
           let mut seen = HashSet::new();
           let mut out: Vec<(AccountKey, Option<Url>)> = Vec::new();
           let mut group_ap: Vec<(String, String, String, String)> = Vec::new();
           let mut direct_ap: Vec<(ProviderId, String, String, String, String)> = Vec::new();
-          let mut resolving_muse: HashSet<AccountKey> = HashSet::new();
+          let mut resolving_muse: HashSet<AccountKey> = mgr
+            .in_flight_protocol_muse
+            .lock()
+            .map(|g| g.keys().cloned().collect())
+            .unwrap_or_default();
 
           let mut push_muse_target = |key: &AccountKey, require_webview: bool| {
             let base = base_account_key(key);
@@ -1714,9 +1833,6 @@ impl SessionManager {
           for k in locked.in_flight_group_members.keys() {
             push_muse_target(k, true);
           }
-          for k in locked.in_flight_protocol_muse.keys() {
-            push_muse_target(k, false);
-          }
           for (k, ts) in &locked.recent_muse_activity_ms {
             if now.saturating_sub(*ts) <= 300_000 {
               push_muse_target(k, false);
@@ -1729,12 +1845,16 @@ impl SessionManager {
             if used >= MAX_PROTOCOL_AUTO_APPROVALS {
               return false;
             }
-            if trig.insert((mid.to_string(), aid.to_string())) {
-              cnts.insert(mid.to_string(), used + 1);
-              true
-            } else {
-              false
+            let key = (mid.to_string(), aid.to_string());
+            if trig
+              .get(&key)
+              .is_some_and(|ts| ts.elapsed() < std::time::Duration::from_secs(25))
+            {
+              return false;
             }
+            trig.insert(key, std::time::Instant::now());
+            cnts.insert(mid.to_string(), used + 1);
+            true
           };
           for g in &locked.store.group_chats {
             for m in &g.messages {
@@ -1789,8 +1909,31 @@ impl SessionManager {
               }
             }
           }
-          (out, group_ap, direct_ap, resolving_muse)
+          let active_muse_key = locked
+            .active_slot
+            .as_ref()
+            .map(|s| base_account_key(&s.account_key))
+            .filter(|k| k.provider_id.is_muse());
+          #[cfg(desktop)]
+          let has_in_flight_group_muse = locked
+            .in_flight_group_members
+            .keys()
+            .any(|k| k.provider_id.is_muse());
+          #[cfg(not(desktop))]
+          let has_in_flight_group_muse = false;
+          let has_hot_muse_activity = !group_ap.is_empty()
+            || !direct_ap.is_empty()
+            || locked
+              .recent_muse_activity_ms
+              .values()
+              .any(|ts| now.saturating_sub(*ts) <= 120_000)
+            || has_in_flight_group_muse;
+          (out, group_ap, direct_ap, resolving_muse, active_muse_key, has_hot_muse_activity)
         };
+        if active_muse_key != last_active_muse_key {
+          idle_empty_polls = 0;
+          last_active_muse_key = active_muse_key;
+        }
 
         for (gid, mid, aid, decision) in pending_group_approvals {
           let mgr_g = Arc::clone(&mgr);
@@ -1833,22 +1976,47 @@ impl SessionManager {
           tokio::time::sleep(std::time::Duration::from_secs(3)).await;
           continue;
         }
+        let mut any_resolved = false;
         for (key, proxy_url) in targets {
           let cookie_header = mgr
-            .read_protocol_cookie_header_for_key(&app, &key)
+            .read_protocol_cookie_header_cached_for_key(&app, &key, 60_000)
             .await
             .unwrap_or_default();
           if cookie_header.trim().is_empty() {
             continue;
           }
-          let _ = crate::protocol_muse::poll_and_decide_pending_approvals(
+          match crate::protocol_muse::poll_and_decide_pending_approvals(
             proxy_url.as_ref(),
             &cookie_header,
             pick_muse_auto_approve_decision,
           )
-          .await;
+          .await
+          {
+            Ok(count) if count > 0 => {
+              any_resolved = true;
+            }
+            Ok(_) => {}
+            Err(_) => {
+              mgr.invalidate_windows_protocol_cookie_cache(&base_account_key(&key));
+            }
+          }
         }
-        tokio::time::sleep(std::time::Duration::from_millis(2500)).await;
+        if any_resolved || has_hot_muse_activity {
+          idle_empty_polls = 0;
+          tokio::time::sleep(std::time::Duration::from_millis(3000)).await;
+        } else {
+          idle_empty_polls = idle_empty_polls.saturating_add(1);
+          if cfg!(desktop) && !mgr.main_window_focused.load(Ordering::SeqCst) {
+            tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+          } else {
+            let delay_ms = match idle_empty_polls {
+              1 => 5_000,
+              2 => 10_000,
+              _ => 15_000,
+            };
+            tokio::time::sleep(std::time::Duration::from_millis(delay_ms)).await;
+          }
+        }
       }
     });
   }
@@ -1867,20 +2035,26 @@ impl SessionManager {
     tauri::async_runtime::spawn(async move {
       let mut tick_idx: u64 = 0;
       loop {
-        let notify_enabled = {
+        let (notify_enabled, only_when_background) = {
           let locked = mgr.inner.lock().await;
           let s = &locked.store.settings;
-          s.reply_notification_enabled || s.reply_sound_enabled
+          (
+            s.reply_notification_enabled || s.reply_sound_enabled,
+            s.notify_only_when_background,
+          )
         };
         if !notify_enabled {
           tokio::time::sleep(std::time::Duration::from_secs(3)).await;
           continue;
         }
 
+        let win_focused = mgr.main_window_focused.load(Ordering::SeqCst);
         let targets: Vec<(AccountKey, String, String, String)> = {
           let now = now_ms();
-          let slow_tick = tick_idx % 6 == 0;
+          let slow_tick = tick_idx % 4 == 0;
           let locked = mgr.inner.lock().await;
+          let has_extra =
+            !locked.desktop_extra_blocked && !locked.desktop_extra_webviews.is_empty();
           let mut out = Vec::new();
           for (key, entry) in &locked.warm_pool {
             if !entry.paint_ready || entry.suspended.load(Ordering::SeqCst) {
@@ -1889,13 +2063,22 @@ impl SessionManager {
             if locked.in_flight_group_members.keys().any(|k| base_account_key(k) == *key) {
               continue;
             }
+            let is_same_active_chat = locked.active_group_id.is_none()
+              && !has_extra
+              && locked
+                .active_slot
+                .as_ref()
+                .is_some_and(|s| &s.account_key == key);
+            if only_when_background && win_focused && is_same_active_chat && !slow_tick {
+              continue;
+            }
             let is_visible = locked
               .active_slot
               .as_ref()
               .is_some_and(|s| &s.account_key == key)
               || (!locked.desktop_extra_blocked
                 && locked.desktop_extra_webviews.iter().any(|(ek, ..)| ek == key));
-            if !is_visible && now.saturating_sub(entry.last_used_ms) > 5 * 60_000 && !slow_tick {
+            if !is_visible && now.saturating_sub(entry.last_used_ms) > 2 * 60_000 && !slow_tick {
               continue;
             }
             let Some(acc) = locked
@@ -1922,7 +2105,8 @@ impl SessionManager {
           out
         };
 
-        if !targets.is_empty() {
+        let had_targets = !targets.is_empty();
+        if had_targets {
           for (key, label, short_name, alias) in targets {
             let Some(wv) = app.get_webview(&label) else {
               continue;
@@ -1956,7 +2140,7 @@ impl SessionManager {
         }
 
         tick_idx = tick_idx.wrapping_add(1);
-        tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+        tokio::time::sleep(std::time::Duration::from_millis(if had_targets { 3500 } else { 5000 })).await;
       }
     });
   }
@@ -2010,6 +2194,25 @@ impl SessionManager {
 
   pub(crate) fn mark_store_dirty(&self) {
     self.store_mutation_version.fetch_add(1, Ordering::SeqCst);
+  }
+
+  pub(super) fn reset_cloud_auto_push_backoff(&self) {
+    let mut st = self
+      .cloud_push_state
+      .lock()
+      .unwrap_or_else(|e| e.into_inner());
+    st.consecutive_failures = 0;
+    st.next_retry_at = None;
+    st.fatal_passphrase = None;
+  }
+
+  pub(super) fn invalidate_sync_cookie_cache(&self, key: &AccountKey) {
+    let key_str = format!("{}:{}", key.provider_id.as_str(), key.uuid);
+    let mut cache = self
+      .sync_cookie_cache
+      .lock()
+      .unwrap_or_else(|e| e.into_inner());
+    cache.remove(&key_str);
   }
 
   fn send_system_notification(app: &AppHandle, notif_id: i32, title: &str, body: &str) {
@@ -2922,7 +3125,7 @@ impl SessionManager {
         if local_mcp_cfg.enabled {
           self
             .local_mcp
-            .sync_with_config(Arc::clone(self), local_mcp_cfg)
+            .sync_with_config(app.clone(), Arc::clone(self), local_mcp_cfg)
             .await;
         }
       }
@@ -2994,7 +3197,8 @@ impl SessionManager {
     let mgr_sh_dirty = Arc::clone(self);
     let app_sh_dirty = app.clone();
     tauri::async_runtime::spawn(async move {
-      let mut interval = tokio::time::interval(tokio::time::Duration::from_secs(3));
+      let mut interval = tokio::time::interval(tokio::time::Duration::from_secs(5));
+      interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
       interval.tick().await;
       loop {
         interval.tick().await;
@@ -3019,8 +3223,9 @@ impl SessionManager {
         if !sh_ready {
           continue;
         }
-        tokio::time::sleep(tokio::time::Duration::from_secs(2)).await;
-        mgr_sh_dirty.run_cloud_auto_push(&app_sh_dirty, true).await;
+        let _ = mgr_sh_dirty
+          .run_cloud_auto_push(&app_sh_dirty, CloudAutoPushTrigger::Dirty)
+          .await;
       }
     });
 
@@ -3069,8 +3274,8 @@ impl SessionManager {
         if interval_mins > 0 {
           mgr_periodic.trigger_silent_sync(&app_periodic, false).await;
         }
-        mgr_periodic
-          .run_cloud_auto_push(&app_periodic, false)
+        let _ = mgr_periodic
+          .run_cloud_auto_push(&app_periodic, CloudAutoPushTrigger::Periodic)
           .await;
       }
     });
@@ -3719,8 +3924,8 @@ impl SessionManager {
       (phys_size.height as f64) / scale,
     );
 
-    let zoom_x = locked.desktop_css_zoom_x.clamp(0.5, 3.0);
-    let zoom_y = locked.desktop_css_zoom_y.clamp(0.5, 3.0);
+    let zoom_x = locked.desktop_css_zoom_x.clamp(0.7, 1.6);
+    let zoom_y = locked.desktop_css_zoom_y.clamp(0.7, 1.6);
     let left_pane_w = (locked.desktop_left_pane_width * zoom_x).clamp(0.0, (win_w - 240.0).max(0.0));
     let top_offset_w = (locked.desktop_top_offset * zoom_y).clamp(0.0, (win_h - 120.0).max(0.0));
     let left_phys = ((left_pane_w * scale).round().max(0.0) as u32).min(phys_size.width);
@@ -3908,6 +4113,7 @@ impl SessionManager {
       }
     }
 
+    #[cfg(not(windows))]
     let has_active_committed = active_committed_label.is_some();
     if let Some(active_label) = active_committed_label {
       let active_in_extra = locked
@@ -3929,7 +4135,7 @@ impl SessionManager {
             if locked.modal_active && extra_rects.is_empty() {
               if let Some(mgr_wv) = app.get_webview("manager") {
                 platform::raise_desktop_webview_to_front(&mgr_wv);
-                let _ = mgr_wv.set_focus();
+                platform::focus_desktop_webview(&mgr_wv);
               }
             }
           } else {
@@ -3969,6 +4175,9 @@ impl SessionManager {
     } else if extra_rects.is_empty() {
       if let Some(mgr_wv) = app.get_webview("manager") {
         platform::raise_desktop_webview_to_front(&mgr_wv);
+        if locked.modal_active || main_win.is_focused().unwrap_or(false) {
+          platform::focus_desktop_webview(&mgr_wv);
+        }
         #[cfg(any(target_os = "macos", windows))]
         {
           if let Some(loading_label) =
@@ -4044,6 +4253,7 @@ impl SessionManager {
           }
         }
       }
+      #[cfg(not(windows))]
       if extra_rects.is_empty() && (!has_active_committed || locked.modal_active) {
         if let Some(mgr_wv) = app.get_webview("manager") {
           platform::raise_desktop_webview_to_front(&mgr_wv);

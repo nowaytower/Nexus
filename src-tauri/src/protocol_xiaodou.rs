@@ -1171,7 +1171,7 @@ impl XiaodouSseAccumulator {
       if msg_obj.get("user_type").and_then(|v| v.as_i64()) != Some(1) {
         let txt = extract_text_from_message_obj(msg_obj);
         if !txt.trim().is_empty() {
-          self.upsert_block_text("message", &txt, true);
+          self.upsert_block_text("message", &txt, false);
         }
       }
     }
@@ -1179,7 +1179,7 @@ impl XiaodouSseAccumulator {
     if let Some(blocks) = val.get("content_block").and_then(|v| v.as_array()) {
       let txt = extract_text_from_blocks(blocks);
       if !txt.is_empty() {
-        self.upsert_block_text("root_blocks", &txt, true);
+        self.upsert_block_text("root_blocks", &txt, false);
       }
     }
 
@@ -1304,15 +1304,23 @@ pub async fn send_and_stream_reply_in_channel(
   };
 
   let bound_cid = bound_thread_url.and_then(parse_xiaodou_conv_id_from_thread_url);
+  let mut force_clear_context = false;
   if let Some(ref cid) = bound_cid {
     if conv.conversation_id != *cid {
       conv.conversation_id = cid.clone();
       conv.section_id.clear();
     }
   } else if create_dedicated_channel {
-    conv.conversation_id.clear();
-    conv.section_id.clear();
+    if !conv.conversation_id.is_empty() {
+      // Reuse existing conversation_id and start a fresh section via click_clear_context
+      // to avoid triggering CreateConversation 712010202 parameter error on Doubao.
+      conv.section_id.clear();
+      force_clear_context = true;
+    } else {
+      conv.section_id.clear();
+    }
   }
+  let effective_clear_context = clear_context || force_clear_context;
 
   let now_ms = SystemTime::now()
     .duration_since(UNIX_EPOCH)
@@ -1321,17 +1329,7 @@ pub async fn send_and_stream_reply_in_channel(
   let started_sec = now_ms / 1000;
   let local_msg_id = Uuid::new_v4().to_string().to_uppercase();
   let block_id = Uuid::new_v4().to_string();
-  let local_conv_id = if bound_cid.is_some() || create_dedicated_channel {
-    let hex: String = Uuid::new_v4()
-      .simple()
-      .to_string()
-      .chars()
-      .take(16)
-      .collect();
-    format!("local_{hex}")
-  } else {
-    XIAODOU_LOCAL_CONV_ID.to_string()
-  };
+  let local_conv_id = XIAODOU_LOCAL_CONV_ID.to_string();
 
   let mut client_meta = serde_json::Map::new();
   client_meta.insert(
@@ -1345,6 +1343,30 @@ pub async fn send_and_stream_reply_in_channel(
   if !conv.section_id.is_empty() {
     client_meta.insert("last_section_id".to_string(), json!(conv.section_id));
     client_meta.insert("section_id".to_string(), json!(conv.section_id));
+  }
+
+  let mut option = serde_json::Map::new();
+  option.insert("send_message_scene".to_string(), json!("keyboard"));
+  option.insert("create_time_ms".to_string(), json!(now_ms));
+  option.insert("is_audio".to_string(), json!(false));
+  option.insert("answer_with_suggest".to_string(), json!(false));
+  option.insert("agent_mode".to_string(), json!(1));
+  option.insert("tts_switch".to_string(), json!(false));
+  option.insert("need_deep_think".to_string(), json!(0));
+  option.insert("click_clear_context".to_string(), json!(effective_clear_context));
+  option.insert("from_suggest".to_string(), json!(false));
+  option.insert("is_regen".to_string(), json!(false));
+  option.insert("is_replace".to_string(), json!(false));
+  option.insert("disable_sse_cache".to_string(), json!(false));
+  option.insert("resend_for_regen".to_string(), json!(false));
+  option.insert("scene_type".to_string(), json!(0));
+  option.insert("unique_key".to_string(), json!(local_msg_id));
+  option.insert(
+    "need_create_conversation".to_string(),
+    json!(conv.conversation_id.is_empty()),
+  );
+  if !conv.conversation_id.is_empty() {
+    option.insert("conversation_init_option".to_string(), json!({}));
   }
 
   let body = json!({
@@ -1361,25 +1383,7 @@ pub async fn send_and_stream_reply_in_channel(
       }],
       "message_status": 0
     }],
-    "option": {
-      "send_message_scene": "keyboard",
-      "create_time_ms": now_ms,
-      "is_audio": false,
-      "answer_with_suggest": false,
-      "agent_mode": 1,
-      "tts_switch": false,
-      "need_deep_think": 0,
-      "click_clear_context": clear_context,
-      "from_suggest": false,
-      "is_regen": false,
-      "is_replace": false,
-      "disable_sse_cache": false,
-      "resend_for_regen": false,
-      "scene_type": 0,
-      "unique_key": local_msg_id,
-      "need_create_conversation": conv.conversation_id.is_empty(),
-      "conversation_init_option": {}
-    },
+    "option": Value::Object(option),
     "ext": {
       "client_report_scene": "gui"
     }
@@ -1578,6 +1582,24 @@ pub async fn send_and_stream_reply_in_channel(
             }
           }
           break;
+        }
+      }
+    }
+  } else if acc.full_text.trim().is_empty() && !final_text.is_empty() {
+    if let ProtocolOutcome::Ok(snap) = pull_recent_conv(&client, proxy_url, cookie_header, 6).await {
+      if let Some((found_txt, found_media)) = find_assistant_reply_in_recent(
+        &snap.messages,
+        acc.question_id.as_deref(),
+        effective_target_cid.as_deref(),
+        started_sec,
+      ) {
+        if found_txt.chars().count() > final_text.chars().count() {
+          final_text = found_txt;
+        }
+        for item in found_media {
+          if !collected_media.iter().any(|m| m.url == item.url) {
+            collected_media.push(item);
+          }
         }
       }
     }

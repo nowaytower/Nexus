@@ -731,13 +731,30 @@ fn push_dot_media_candidate(
     name.as_deref().unwrap_or(&normalized),
     hint_kind,
   );
+  let name_low = name
+    .as_deref()
+    .unwrap_or("")
+    .trim()
+    .to_ascii_lowercase();
+  let has_doc_ext = [
+    ".txt", ".srt", ".vtt", ".md", ".csv", ".tsv", ".json", ".xml", ".yaml", ".yml",
+    ".pdf", ".zip", ".tar", ".gz", ".rar", ".7z", ".doc", ".docx", ".xls", ".xlsx",
+    ".ppt", ".pptx", ".py", ".js", ".ts", ".html", ".css", ".sh", ".log",
+  ]
+  .iter()
+  .any(|ext| name_low.ends_with(ext));
   if kind == "file"
     && (normalized.starts_with("file-service://") || normalized.starts_with("sediment://"))
-    && (from_attachment_list || hint_kind == Some("image_asset_pointer"))
+    && hint_kind == Some("image_asset_pointer")
+    && !has_doc_ext
   {
     kind = "image";
   }
-  if kind != "image" && kind != "video" {
+  let keep_file = kind == "file"
+    && (from_attachment_list
+      || normalized.starts_with("file-service://")
+      || normalized.starts_with("sediment://"));
+  if kind != "image" && kind != "video" && !keep_file {
     return;
   }
   if !seen.insert(normalized.clone()) {
@@ -1994,7 +2011,11 @@ async fn send_and_receive_via_messaging_room(
         last_media = snap.media.clone();
         media_deadline = None;
       } else if await_media && !last_pushed.is_empty() && media_deadline.is_none() {
-        media_deadline = Some((Instant::now() + Duration::from_secs(360)).min(started + total_limit));
+        let skip_media_wait = crate::protocol_muse::muse_text_asks_user_choice(&last_pushed)
+          || crate::protocol_muse::muse_text_looks_like_refusal_or_error(&last_pushed);
+        if !skip_media_wait {
+          media_deadline = Some((Instant::now() + Duration::from_secs(360)).min(started + total_limit));
+        }
       }
       last_msg_count = snap.messages.len();
       settled_polls = 0;
@@ -2018,12 +2039,15 @@ async fn send_and_receive_via_messaging_room(
     }
 
     let has_content = !last_pushed.is_empty() || !last_media.is_empty();
-    let media_satisfied = !await_media || !last_media.is_empty();
+    let skip_media_wait = !last_pushed.is_empty()
+      && (crate::protocol_muse::muse_text_asks_user_choice(&last_pushed)
+        || crate::protocol_muse::muse_text_looks_like_refusal_or_error(&last_pushed));
+    let media_satisfied = !await_media || !last_media.is_empty() || skip_media_wait;
     if !snap.in_progress && has_content && media_satisfied
       && (!await_dispatch || crate::group_orchestrator::has_complete_dispatch(&last_pushed))
     {
       settled_polls = settled_polls.saturating_add(1);
-      let required_polls: u8 = if await_media {
+      let required_polls: u8 = if await_media && !skip_media_wait {
         3
       } else if (studio_multi_msg_grace || group_checkpoint.is_some())
         && last_msg_count <= 1
@@ -2199,17 +2223,27 @@ pub async fn poll_room_dot_messages(
     }
   }
 
-  ProtocolOutcome::Ok(if confirm_request {
+  let mut snap = if confirm_request {
     extract_confirmed_room_reply(&items, meta, after_query)
   } else {
     extract_room_dot_reply(
-    &items,
-    meta.sent_msg_id.as_deref(),
-    &meta.sent_req_id,
-    &meta.dot_member_user_ids,
-    &meta.baseline_msg_ids,
+      &items,
+      meta.sent_msg_id.as_deref(),
+      &meta.sent_req_id,
+      &meta.dot_member_user_ids,
+      &meta.baseline_msg_ids,
     )
-  })
+  };
+  if !snap.media.is_empty() {
+    snap.media = resolve_dot_media_items(&client, proxy_url, &session, snap.media).await;
+  }
+  for m in &mut snap.messages {
+    if !m.media.is_empty() {
+      let raw = std::mem::take(&mut m.media);
+      m.media = resolve_dot_media_items(&client, proxy_url, &session, raw).await;
+    }
+  }
+  ProtocolOutcome::Ok(snap)
 }
 
 fn now_ms() -> u64 {
@@ -3613,6 +3647,12 @@ pub fn parse_attach_ndjson_line(line: &str) -> Option<DotAttachEvent> {
   if let Some(wrapper) = notif
     .get("turnCompleted")
     .or_else(|| notif.get("turn_completed"))
+    .or_else(|| notif.get("turnIdle"))
+    .or_else(|| notif.get("turn_idle"))
+    .or_else(|| notif.get("waitingForInput"))
+    .or_else(|| notif.get("waiting_for_input"))
+    .or_else(|| notif.get("requestUserInput"))
+    .or_else(|| notif.get("request_user_input"))
   {
     let params = wrapper.get("params").unwrap_or(wrapper);
     let turn = params.get("turn").unwrap_or(params);
@@ -3803,6 +3843,10 @@ async fn send_and_stream_via_asb(
   let started = Instant::now();
   let total_limit = Duration::from_secs(240);
   let idle_limit = Duration::from_secs(90);
+  let item_quiet_limit = Duration::from_secs(6);
+  let delta_quiet_limit = Duration::from_secs(10);
+  let mut last_text_at: Option<Instant> = None;
+  let mut saw_item_text = false;
 
   let ok_result = |text: String, complete| DotSendResult {
     reply: ProtocolReply {
@@ -3822,7 +3866,26 @@ async fn send_and_stream_via_asb(
     if elapsed >= total_limit {
       break;
     }
-    let wait_dur = idle_limit.min(total_limit - elapsed);
+    let has_delta_only = !saw_item_text && !current_delta.trim().is_empty();
+    let quiet_limit_opt = if saw_item_text {
+      Some(item_quiet_limit)
+    } else if has_delta_only {
+      Some(delta_quiet_limit)
+    } else {
+      None
+    };
+    if let (Some(ql), Some(t)) = (quiet_limit_opt, last_text_at) {
+      if t.elapsed() >= ql {
+        break;
+      }
+    }
+    let wait_dur = if let (Some(ql), Some(t)) = (quiet_limit_opt, last_text_at) {
+      ql.saturating_sub(t.elapsed())
+        .max(Duration::from_millis(50))
+        .min(total_limit - elapsed)
+    } else {
+      idle_limit.min(total_limit - elapsed)
+    };
     let next_chunk = match tokio::time::timeout(wait_dur, attach_resp.chunk()).await {
       Ok(Ok(item)) => item,
       _ => break,
@@ -3838,6 +3901,9 @@ async fn send_and_stream_via_asb(
         match evt {
           DotAttachEvent::Delta { turn_id, delta } => {
             if belongs_to_turn(turn_id.as_deref()) {
+              if !delta.is_empty() {
+                last_text_at = Some(Instant::now());
+              }
               current_delta.push_str(&delta);
               let joined = assemble_asb_turn_text(&completed_items, &current_delta);
               if !joined.is_empty() {
@@ -3851,6 +3917,8 @@ async fn send_and_stream_via_asb(
             if belongs_to_turn(turn_id.as_deref()) {
               let clean = text.trim();
               if !clean.is_empty() {
+                saw_item_text = true;
+                last_text_at = Some(Instant::now());
                 if completed_items.last().map(|s| s.trim()) != Some(clean) {
                   completed_items.push(clean.to_string());
                 }

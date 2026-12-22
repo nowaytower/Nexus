@@ -912,7 +912,7 @@ pub const NET_HOOK_INIT_JS: &str = r#"(() => {
     }
 
     const netHost = (location.hostname || '').toLowerCase();
-    const skipWsHook = ['muse.ai', 'metaaivm.com', 'ecto1usercontent.com', 'metaaiusercontent.com', 'hatch.ai', 'meta.ai', 'meta.com', 'hark.com', 'hark.ai', 'e2b.dev', 'e2b.app', 'daytona.io', 'browserbase.com', 'livekit.cloud', 'novnc.com'].some((d) => netHost === d || netHost.endsWith('.' + d));
+    const skipWsHook = ['muse.ai', 'museai.com', 'metaaivm.com', 'ecto1usercontent.com', 'metaaiusercontent.com', 'meta-agents-apps.workers.dev', 'd2wd4rtwmj1kpu.cloudfront.net', 'hatch.ai', 'meta.ai', 'meta.com', 'hark.com', 'hark.ai', 'e2b.dev', 'e2b.app', 'daytona.io', 'browserbase.com', 'livekit.cloud', 'novnc.com'].some((d) => netHost === d || netHost.endsWith('.' + d));
     if (!skipWsHook && typeof window.WebSocket === 'function') {
       const OrigWS = window.WebSocket;
       window.WebSocket = new Proxy(OrigWS, {

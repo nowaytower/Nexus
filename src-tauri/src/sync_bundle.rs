@@ -29,8 +29,11 @@ use url::Url;
 
 pub const SYNC_BUNDLE_MAGIC: &str = "MAAM_SYNC";
 pub const SYNC_BUNDLE_VERSION: u32 = 1;
+pub const SYNC_BUNDLE_GZIP_VERSION: u32 = 2;
 pub const PBKDF2_ITERATIONS: u32 = 120_000;
-pub const MAX_SYNC_BODY_BYTES: usize = 16 * 1024 * 1024;
+pub const MAX_SYNC_BODY_BYTES: usize = 128 * 1024 * 1024;
+const SYNC_BUNDLE_GZIP_THRESHOLD_BYTES: usize = 8 * 1024 * 1024;
+const MAX_SYNC_DECOMPRESSED_BYTES: usize = 256 * 1024 * 1024;
 pub const MAX_RELAY_BODY_BYTES: usize = 2 * 1024 * 1024;
 pub const OFFICIAL_RELAY_URL: &str = match option_env!("MAAM_RELAY_URL") {
   Some(v) => v,
@@ -260,7 +263,21 @@ pub fn validate_sync_passphrase(raw: &str) -> Result<String, String> {
 
 pub fn encrypt_sync_bundle(payload: &SyncBundlePayload, passphrase: &str) -> Result<String, String> {
   let pass = validate_sync_passphrase(passphrase)?;
-  let plaintext = serde_json::to_vec(payload).map_err(|e| format!("序列化同步数据失败: {e}"))?;
+  let raw_json = serde_json::to_vec(payload).map_err(|e| format!("序列化同步数据失败: {e}"))?;
+  let (plaintext, bundle_version) = if raw_json.len() > SYNC_BUNDLE_GZIP_THRESHOLD_BYTES {
+    use std::io::Write as _;
+    let mut enc = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    if enc.write_all(&raw_json).is_ok() {
+      match enc.finish() {
+        Ok(gz) if gz.len() < raw_json.len() => (gz, SYNC_BUNDLE_GZIP_VERSION),
+        _ => (raw_json, SYNC_BUNDLE_VERSION),
+      }
+    } else {
+      (raw_json, SYNC_BUNDLE_VERSION)
+    }
+  } else {
+    (raw_json, SYNC_BUNDLE_VERSION)
+  };
 
   let mut salt = [0u8; 16];
   let mut nonce_bytes = [0u8; 12];
@@ -278,7 +295,7 @@ pub fn encrypt_sync_bundle(payload: &SyncBundlePayload, passphrase: &str) -> Res
 
   let env = EncryptedSyncEnvelope {
     magic: SYNC_BUNDLE_MAGIC.to_string(),
-    version: SYNC_BUNDLE_VERSION,
+    version: bundle_version,
     kdf: "pbkdf2-sha256".to_string(),
     iterations: PBKDF2_ITERATIONS,
     cipher: "aes-256-gcm".to_string(),
@@ -304,7 +321,9 @@ pub fn decrypt_sync_bundle(bundle_json: &str, passphrase: &str) -> Result<SyncBu
   }
   let env: EncryptedSyncEnvelope =
     serde_json::from_str(trimmed).map_err(|_| "同步备份格式无效，请确认使用 .maam 加密文件".to_string())?;
-  if env.magic != SYNC_BUNDLE_MAGIC || env.version != SYNC_BUNDLE_VERSION {
+  if env.magic != SYNC_BUNDLE_MAGIC
+    || (env.version != SYNC_BUNDLE_VERSION && env.version != SYNC_BUNDLE_GZIP_VERSION)
+  {
     return Err("不支持的同步备份版本".to_string());
   }
   if env.cipher != "aes-256-gcm" || env.kdf != "pbkdf2-sha256" {
@@ -335,7 +354,23 @@ pub fn decrypt_sync_bundle(bundle_json: &str, passphrase: &str) -> Result<SyncBu
     .decrypt(nonce, ciphertext.as_ref())
     .map_err(|_| "同步口令错误或备份文件已损坏".to_string())?;
 
-  serde_json::from_slice::<SyncBundlePayload>(&plaintext)
+  let json_bytes = if plaintext.starts_with(&[0x1f, 0x8b]) {
+    use std::io::Read as _;
+    let dec = flate2::read::GzDecoder::new(plaintext.as_slice());
+    let mut out = Vec::new();
+    dec
+      .take((MAX_SYNC_DECOMPRESSED_BYTES + 1) as u64)
+      .read_to_end(&mut out)
+      .map_err(|_| "同步备份解压失败".to_string())?;
+    if out.len() > MAX_SYNC_DECOMPRESSED_BYTES {
+      return Err("同步备份解压后体积过大".to_string());
+    }
+    out
+  } else {
+    plaintext
+  };
+
+  serde_json::from_slice::<SyncBundlePayload>(&json_bytes)
     .map_err(|_| "同步备份内容解析失败".to_string())
 }
 

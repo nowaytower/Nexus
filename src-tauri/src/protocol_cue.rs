@@ -1800,6 +1800,9 @@ pub async fn send_and_stream_reply_with_meta(
     .await
     .is_err()
   {
+    if let Some(cp) = checkpoint {
+      let _ = cp(false).await;
+    }
     return ProtocolOutcome::FallbackWebView("Cue user_message 发送失败".to_string());
   }
 
@@ -1831,7 +1834,8 @@ pub async fn send_and_stream_reply_with_meta(
       Ok(Some(Ok(Message::Text(t)))) => {
         last_activity = Instant::now();
         if trace {
-          eprintln!("[cue-trace] ws-in: {}", &t[..t.len().min(500)]);
+          let preview: String = t.chars().take(500).collect();
+          eprintln!("[cue-trace] ws-in: {preview}");
         }
         if t == "2" {
           let _ = ws.send(Message::Text("3".into())).await;

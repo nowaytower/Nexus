@@ -210,7 +210,7 @@ fn parse_hark_billing_summary(node: &Value) -> Option<(Option<String>, Option<u8
         .and_then(|v| v.as_str())
         .map(str::trim)
         .unwrap_or("");
-      let short_plan = if raw_plan.len() >= 5 && raw_plan[..5].eq_ignore_ascii_case("hark ") {
+      let short_plan = if raw_plan.get(..5).is_some_and(|p| p.eq_ignore_ascii_case("hark ")) {
         raw_plan[5..].trim()
       } else {
         raw_plan
@@ -1698,6 +1698,30 @@ pub async fn resolve_approval_and_resume(
   decision_value: &str,
   progress_tx: Option<tokio::sync::mpsc::UnboundedSender<String>>,
 ) -> ProtocolOutcome<ProtocolReply> {
+  resolve_approval_and_resume_with_ignored(
+    proxy_url,
+    cookie_header,
+    conversation_id,
+    dispatch_id,
+    request_id,
+    decision_value,
+    None,
+    progress_tx,
+  )
+  .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn resolve_approval_and_resume_with_ignored(
+  proxy_url: Option<&url::Url>,
+  cookie_header: &str,
+  conversation_id: &str,
+  dispatch_id: &str,
+  request_id: &str,
+  decision_value: &str,
+  extra_ignored_ids: Option<&HashSet<String>>,
+  progress_tx: Option<tokio::sync::mpsc::UnboundedSender<String>>,
+) -> ProtocolOutcome<ProtocolReply> {
   if cookie_header.trim().is_empty() {
     return ProtocolOutcome::NeedsAuth("缺少 Hark 登录 Cookie".to_string());
   }
@@ -1710,7 +1734,7 @@ pub async fn resolve_approval_and_resume(
     Err(e) => return ProtocolOutcome::FallbackWebView(e),
   };
 
-  let mut ignored_ids = HashSet::new();
+  let mut ignored_ids = extra_ignored_ids.cloned().unwrap_or_default();
   if !request_id.trim().is_empty() {
     ignored_ids.insert(request_id.trim().to_string());
   }
@@ -1821,24 +1845,41 @@ pub async fn resolve_approval_and_resume(
     }
   }
 
-  let body = serde_json::json!({
-    "conversationId": cid,
-    "dispatchId": dispatch_id,
-    "requestId": request_id,
-    "type": "user_input",
-    "value": decision_value,
-  });
-  let resp = match client
-    .post(format!("{HARK_API_BASE}/messages/tool-response"))
-    .headers(hark_headers(cookie_header))
-    .json(&body)
-    .send()
-    .await
-  {
+  let submit_decision = |client: &reqwest::Client, val: &str| {
+    let body = serde_json::json!({
+      "conversationId": cid,
+      "dispatchId": dispatch_id,
+      "requestId": request_id,
+      "type": "user_input",
+      "value": val,
+    });
+    client
+      .post(format!("{HARK_API_BASE}/messages/tool-response"))
+      .headers(hark_headers(cookie_header))
+      .json(&body)
+      .send()
+  };
+  let mut resp = match submit_decision(&client, decision_value).await {
     Ok(r) => r,
     Err(e) => return ProtocolOutcome::FallbackWebView(format!("Hark 提交审批失败: {e}")),
   };
-  let status = resp.status().as_u16();
+  let mut status = resp.status().as_u16();
+  let dec_low = decision_value.trim().to_ascii_lowercase();
+  let is_negative = dec_low.contains("deny")
+    || dec_low.contains("reject")
+    || dec_low.contains("cancel")
+    || dec_low.contains("decline");
+  if matches!(status, 400 | 422) && !is_negative && dec_low != "allow" && dec_low != "approve" {
+    for fallback_val in ["allow", "approve"] {
+      if let Ok(r2) = submit_decision(&client, fallback_val).await {
+        status = r2.status().as_u16();
+        resp = r2;
+        if resp.status().is_success() || matches!(status, 404 | 409 | 410) {
+          break;
+        }
+      }
+    }
+  }
   if status == 401 || status == 403 {
     return ProtocolOutcome::NeedsAuth("Hark 登录已过期".to_string());
   }
@@ -1852,6 +1893,13 @@ pub async fn resolve_approval_and_resume(
   }
 
   for m in messages.values_mut() {
+    if m
+      .pending_approval
+      .as_ref()
+      .is_some_and(|pa| ignored_ids.contains(&pa.approval_id))
+    {
+      m.pending_approval = None;
+    }
     let low = m.job_status.to_ascii_lowercase();
     if matches!(
       low.as_str(),

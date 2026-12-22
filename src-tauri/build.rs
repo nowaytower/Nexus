@@ -160,6 +160,7 @@ const APP_COMMANDS: &[&str] = &[
   "test_mcp_server",
   "pick_local_attachment_files",
   "stop_group_relay",
+  "focus_manager_webview",
   "get_data_dir_info",
   "apply_data_directory",
   "pick_data_directory",

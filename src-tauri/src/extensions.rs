@@ -155,6 +155,23 @@ pub async fn sync_restored_local_gateway(
   }
 }
 
+pub async fn execute_studio_mcp_tool(
+  app: &tauri::AppHandle,
+  mgr: &std::sync::Arc<crate::session_manager::SessionManager>,
+  tool_name: &str,
+  args: &serde_json::Value,
+) -> Result<serde_json::Value, String> {
+  #[cfg(has_local_extensions)]
+  {
+    local::studio::commands::execute_studio_tool(app, mgr, tool_name, args).await
+  }
+  #[cfg(not(has_local_extensions))]
+  {
+    let _ = (app, mgr, tool_name, args);
+    Err("当前版本未启用创意工作台扩展".to_string())
+  }
+}
+
 pub fn on_app_exit() {
   #[cfg(has_local_extensions)]
   local::on_app_exit();

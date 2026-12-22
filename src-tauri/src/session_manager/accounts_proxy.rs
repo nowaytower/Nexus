@@ -493,7 +493,58 @@ impl SessionManager {
       None
     };
 
-    if let Some((pool_name, node_name, pinned, candidate_url)) = pool_probe {
+    if let Some((mut pool_name, mut node_name, mut pinned, mut candidate_url)) = pool_probe {
+      let local_host = candidate_url
+        .host_str()
+        .map(|h| h.trim_matches(['[', ']']).to_string());
+      let is_local_candidate = local_host
+        .as_deref()
+        .is_some_and(|h| h == "127.0.0.1" || h == "::1" || h.eq_ignore_ascii_case("localhost"));
+      if is_local_candidate {
+        let local_port = candidate_url.port_or_known_default().unwrap_or(0);
+        let is_managed_singbox = crate::singbox_sidecar::is_managed_local_port(local_port);
+        let connect_host = local_host.as_deref().unwrap_or("127.0.0.1");
+        let port_ready = local_port > 0
+          && tokio::time::timeout(
+            std::time::Duration::from_millis(350),
+            tokio::net::TcpStream::connect((connect_host, local_port)),
+          )
+          .await
+          .is_ok_and(|r| r.is_ok());
+        if is_managed_singbox && (!port_ready || !crate::singbox_sidecar::is_runtime_alive()) {
+          if let Some(pool_id) = clean_pool_id {
+            let _ = self.sync_singbox_runtime(app).await;
+            let probe_uuid = account_uuid
+              .map(str::trim)
+              .filter(|s| !s.is_empty())
+              .unwrap_or("probe000");
+            let locked = self.inner.lock().await;
+            let acc = locked
+              .store
+              .accounts
+              .iter()
+              .find(|a| a.provider_id == provider_id && a.uuid == probe_uuid);
+            if let Ok(Some((p_name, candidates, active_idx, is_pinned, _))) =
+              Self::resolve_account_pool_route_candidates(
+                &locked.store,
+                pool_id,
+                probe_uuid,
+                provider_id.as_str(),
+                acc.map(|a| a.alias.as_str()),
+                acc.and_then(|a| a.proxy_session_nonce.as_deref()),
+                clean_pref_node_id,
+                true,
+              )
+            {
+              let (_, n_name, c_url) = candidates[active_idx].clone();
+              pool_name = p_name;
+              node_name = n_name;
+              pinned = is_pinned;
+              candidate_url = c_url;
+            }
+          }
+        }
+      }
       let route_tag = format!(
         "池「{}」· {} ({})",
         pool_name,
@@ -501,11 +552,12 @@ impl SessionManager {
         if pinned { "固定" } else { "自动" }
       );
       let proxy_str = candidate_url.to_string();
-      let (res, exit_info) = tokio::join!(
-        platform::test_account_proxy(&entry_url, &proxy_str),
-        platform::probe_proxy_exit_ip(&proxy_str)
-      );
-      let mut result = res?;
+      let mut result = platform::test_account_proxy(&entry_url, &proxy_str).await?;
+      let exit_info = if result.ok {
+        platform::probe_proxy_exit_ip(&proxy_str).await
+      } else {
+        None
+      };
       result.route_label = Some(route_tag.clone());
       if let Some((ip, loc)) = exit_info {
         let loc_part = loc
@@ -514,7 +566,9 @@ impl SessionManager {
           .unwrap_or_default();
         result.exit_ip = Some(ip.clone());
         result.exit_location = loc;
-        result.message = format!("{route_tag} · {} · 出口 {ip}{loc_part}", result.message);
+        result.message = format!("{route_tag} · {} · 出口 IP {ip}{loc_part}", result.message);
+      } else if result.ok {
+        result.message = format!("{route_tag} · {} · 出口 IP 获取超时", result.message);
       } else {
         result.message = format!("{route_tag} · {}", result.message);
       }
@@ -546,6 +600,14 @@ impl SessionManager {
     };
     let _ = probe_session_nonce;
 
+    let parsed_single = platform::parse_account_proxy(&resolved)?;
+    let is_socks5_single = parsed_single
+      .as_ref()
+      .is_some_and(|u| matches!(u.scheme(), "socks5" | "socks5h"));
+    let sys_pre_proxy = parsed_single
+      .as_ref()
+      .and_then(crate::proxy_bridge::detect_system_proxy_for_socks5);
+
     if proxy_via_relay.unwrap_or(false) && !resolved.trim().is_empty() {
       let (relay_spec, enable_ipv6) = {
         let locked = self.inner.lock().await;
@@ -557,23 +619,55 @@ impl SessionManager {
           locked.store.settings.relay_proxy.enable_ipv6,
         )
       };
-      let relay_spec =
-        relay_spec.ok_or_else(|| "请先在「代理池」中启用并配置全局前置线路代理".to_string())?;
-      return crate::singbox_sidecar::probe_chained_proxy_temp(
-        app,
-        &relay_spec,
-        &resolved,
-        &entry_url,
-        enable_ipv6,
-      )
-      .await;
+      if let Some(relay_spec) = relay_spec {
+        return crate::singbox_sidecar::probe_chained_proxy_temp(
+          app,
+          &relay_spec,
+          &resolved,
+          &entry_url,
+          enable_ipv6,
+        )
+        .await;
+      }
+      if !is_socks5_single || sys_pre_proxy.is_none() {
+        return Err("请先在「代理池」中启用并配置全局前置线路代理（SOCKS5 模式未配置前置时可关闭此项以默认走系统代理）".to_string());
+      }
     }
 
-    let (res, exit_info) = tokio::join!(
-      platform::test_account_proxy(&entry_url, &resolved),
-      platform::probe_proxy_exit_ip(&resolved)
-    );
-    let mut result = res?;
+    let mut result = platform::test_account_proxy(&entry_url, &resolved).await?;
+    let exit_info = if result.ok {
+      platform::probe_proxy_exit_ip(&resolved).await
+    } else {
+      None
+    };
+    let socks_route_tag = if is_socks5_single {
+      let landing_target = parsed_single
+        .as_ref()
+        .and_then(|u| u.host_str().map(|h| match u.port() {
+          Some(p) => format!("{h}:{p}"),
+          None => h.to_string(),
+        }))
+        .unwrap_or_else(|| "落地".to_string());
+      if let Some(ref sys) = sys_pre_proxy {
+        let sys_host = sys.host_str().unwrap_or("system");
+        let sys_port = sys.port_or_known_default().unwrap_or(0);
+        if proxy_via_relay.unwrap_or(false) {
+          Some(format!(
+            "未配全局前置，已走系统代理({sys_host}:{sys_port}) → SOCKS5({landing_target})"
+          ))
+        } else {
+          Some(format!("系统代理({sys_host}:{sys_port}) → SOCKS5({landing_target})"))
+        }
+      } else {
+        Some(format!("直连 → SOCKS5({landing_target})（未检测到系统代理）"))
+      }
+    } else {
+      None
+    };
+    if let Some(tag) = socks_route_tag {
+      result.route_label = Some(tag.clone());
+      result.message = format!("{tag} · {}", result.message);
+    }
     if let Some((ip, loc)) = exit_info {
       let loc_part = loc
         .as_ref()
@@ -581,7 +675,9 @@ impl SessionManager {
         .unwrap_or_default();
       result.exit_ip = Some(ip.clone());
       result.exit_location = loc;
-      result.message = format!("{} · 出口 {ip}{loc_part}", result.message);
+      result.message = format!("{} · 出口 IP {ip}{loc_part}", result.message);
+    } else if result.ok {
+      result.message = format!("{} · 出口 IP 获取超时", result.message);
     }
     Ok(result)
   }
@@ -1267,17 +1363,27 @@ impl SessionManager {
     } else {
       Vec::new()
     };
-    let provider_id =
-      ProviderId::parse(raw_provider).ok_or_else(|| "无效的服务标识".to_string())?;
-    let pid_str = provider_id.as_str().to_string();
+    let trimmed_provider = raw_provider.trim();
+    let (pid_str, target_url): (String, Option<String>) =
+      if trimmed_provider.is_empty() || trimmed_provider.eq_ignore_ascii_case("generic") {
+        ("muse".to_string(), None)
+      } else {
+        let provider_id =
+          ProviderId::parse(trimmed_provider).ok_or_else(|| "无效的服务标识".to_string())?;
+        let entry_url = resolve_provider(&provider_id)
+          .map(|spec| spec.info.entry_url)
+          .filter(|u| !u.trim().is_empty());
+        (provider_id.as_str().to_string(), entry_url)
+      };
     let sem = Arc::new(tokio::sync::Semaphore::new(12));
     let mut tasks = Vec::with_capacity(proxies.len());
     for proxy in proxies {
       let resolved = platform::resolve_proxy_url_template(&proxy, &pid_str, "probe000", Some("probe"));
       let permit_sem = Arc::clone(&sem);
+      let target_owned = target_url.clone();
       tasks.push(tokio::spawn(async move {
         let _permit = permit_sem.acquire_owned().await;
-        match platform::test_proxy_node_latency(&resolved).await {
+        match platform::test_proxy_node_for_target(&resolved, target_owned.as_deref()).await {
           Ok(res) => ProxyPoolNodeTestResult {
             node_id: None,
             proxy,
@@ -1308,6 +1414,7 @@ impl SessionManager {
         &sub_nodes,
         bypass_tun,
         effective_ipv6,
+        target_url.as_deref(),
       )
       .await?;
       for (node_id, label, outcome) in sub_res {
@@ -1783,6 +1890,19 @@ impl SessionManager {
     key: &AccountKey,
     label_prefix: &str,
   ) -> Result<Option<(PathBuf, Uuid, tauri::Webview, Option<tokio::sync::OwnedSemaphorePermit>)>, String> {
+    self
+      .resolve_or_create_windows_cookie_webview_inner(app, key, label_prefix, true)
+      .await
+  }
+
+  #[cfg(windows)]
+  async fn resolve_or_create_windows_cookie_webview_inner(
+    &self,
+    app: &AppHandle,
+    key: &AccountKey,
+    label_prefix: &str,
+    allow_cold_spawn: bool,
+  ) -> Result<Option<(PathBuf, Uuid, tauri::Webview, Option<tokio::sync::OwnedSemaphorePermit>)>, String> {
     let uuid = Uuid::parse_str(&key.uuid).map_err(|_| "账号资料标识无效".to_string())?;
     let (profile_dir, existing, proxy) = {
       let locked = self.inner.lock().await;
@@ -1791,7 +1911,7 @@ impl SessionManager {
         .warm_pool
         .get(key)
         .and_then(|entry| app.get_webview(&entry.webview_label));
-      let proxy_opt = if existing_wv.is_some() {
+      let proxy_opt = if existing_wv.is_some() || !allow_cold_spawn {
         None
       } else {
         let account = locked
@@ -1808,7 +1928,7 @@ impl SessionManager {
     if let Some(webview) = existing {
       return Ok(Some((profile_dir, uuid, webview, None)));
     }
-    if !profile_dir.is_dir() {
+    if !allow_cold_spawn || !profile_dir.is_dir() {
       return Ok(None);
     }
 
@@ -1877,8 +1997,21 @@ impl SessionManager {
     key: &AccountKey,
     allowed_hosts: Vec<String>,
   ) -> Result<Vec<platform::ImportedCookieSpec>, String> {
+    self
+      .read_windows_cookie_specs_for_hosts_with_spawn(app, key, allowed_hosts, true)
+      .await
+  }
+
+  #[cfg(windows)]
+  pub(super) async fn read_windows_cookie_specs_for_hosts_with_spawn(
+    &self,
+    app: &AppHandle,
+    key: &AccountKey,
+    allowed_hosts: Vec<String>,
+    allow_cold_spawn: bool,
+  ) -> Result<Vec<platform::ImportedCookieSpec>, String> {
     let Some((profile_dir, uuid, webview, permit)) = self
-      .resolve_or_create_windows_cookie_webview(app, key, "sync-cookie")
+      .resolve_or_create_windows_cookie_webview_inner(app, key, "sync-cookie", allow_cold_spawn)
       .await?
     else {
       return Ok(Vec::new());
@@ -2323,6 +2456,7 @@ impl SessionManager {
       provider_id: provider_id.clone(),
       uuid: uuid.clone(),
     };
+    self.invalidate_sync_cookie_cache(&key);
     if provider_id.is_cue() {
       self.stop_cue_realtime_listener(&uuid);
       self.clear_pending_cue_login(&uuid);

@@ -51,11 +51,12 @@ pub fn build_fresh_protocol_http_client(
   timeout_secs: u64,
 ) -> Result<reqwest::Client, String> {
   let is_dynamic = proxy_url.is_some_and(crate::proxy_bridge::is_dynamic_rotating_proxy);
+  let connect_timeout_secs = timeout_secs.clamp(8, 18);
   let mut builder = crate::platform::new_reqwest_client_builder_with_alpn(true)
     .http1_only()
     .tcp_nodelay(true)
     .user_agent(CHROME_UA)
-    .connect_timeout(Duration::from_secs(10))
+    .connect_timeout(Duration::from_secs(connect_timeout_secs))
     .timeout(Duration::from_secs(timeout_secs));
   if is_dynamic {
     builder = builder.pool_max_idle_per_host(0);
@@ -82,12 +83,13 @@ pub fn build_fresh_http1_protocol_client(
   proxy_url: Option<&url::Url>,
   timeout_secs: u64,
 ) -> Result<reqwest::Client, String> {
+  let connect_timeout_secs = timeout_secs.clamp(8, 18);
   let mut builder = crate::platform::new_reqwest_client_builder_with_alpn(true)
     .user_agent(CHROME_UA)
     .http1_only()
     .tcp_nodelay(true)
     .pool_max_idle_per_host(0)
-    .connect_timeout(Duration::from_secs(12))
+    .connect_timeout(Duration::from_secs(connect_timeout_secs))
     .timeout(Duration::from_secs(timeout_secs));
   if let Some(upstream) = proxy_url {
     let effective = crate::proxy_bridge::resolve_local_http_proxy(upstream)?;
@@ -159,6 +161,37 @@ pub fn is_retryable_transport_or_tls_error(err: &reqwest::Error) -> bool {
     err.is_request(),
     err.is_body(),
   )
+}
+
+pub fn is_transient_pre_send_error_message(msg: &str) -> bool {
+  let low = msg.to_ascii_lowercase();
+  [
+    "连接超时",
+    "timed out",
+    "timeout",
+    "broken pipe",
+    "connection reset",
+    "unexpected eof",
+    "代理隧道",
+    "代理池",
+    "proxy connect",
+    "tunnel",
+    "502 bad gateway",
+    "503 service",
+    "504 gateway",
+    "http 502",
+    "http 503",
+    "http 504",
+    "http 429",
+    "tls",
+    "handshake",
+    "connection closed",
+    "channel closed",
+    "connection refused",
+    "dns error",
+  ]
+  .iter()
+  .any(|kw| low.contains(kw))
 }
 
 pub fn evict_protocol_http_client(proxy_url: Option<&url::Url>) {
@@ -659,7 +692,15 @@ pub fn is_provider_first_party_media_url(
     return false;
   };
   let domains: &[&str] = match provider_id.as_str() {
-    "muse" => &["muse.ai", "hatch.ai", "metaaivm.com"],
+    "muse" => &[
+      "muse.ai",
+      "museai.com",
+      "hatch.ai",
+      "metaaivm.com",
+      "metaaiusercontent.com",
+      "ecto1usercontent.com",
+      "meta-agents-apps.workers.dev",
+    ],
     "cue" => &["manus.im", "cue.ai", "cue.im"],
     "hark" => &["hark.com", "hark.ai"],
     "dot" => &["openai.com", "chatgpt.com"],

@@ -768,6 +768,7 @@ export interface CloudAccountDevicesResponse {
 
 export interface ProLicenseStatusSnapshot {
   enforced: boolean;
+  showProUi?: boolean;
   active: boolean;
   mode: "licensed" | "preview" | "locked" | string;
   deviceId: string;

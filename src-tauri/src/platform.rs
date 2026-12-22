@@ -702,8 +702,14 @@ pub fn format_account_proxy(proxy: &url::Url) -> String {
     "socks5" | "socks5h" => "socks5",
     _ => "http",
   };
-  let host = proxy.host_str().expect("validated proxy host");
-  let port = proxy.port_or_known_default().expect("validated proxy port");
+  let Some(host) = proxy.host_str() else {
+    return proxy.as_str().to_string();
+  };
+  let port = proxy.port_or_known_default().unwrap_or(match scheme {
+    "https" => 443,
+    "socks5" => 1080,
+    _ => 80,
+  });
   if !proxy.username().is_empty() || proxy.password().is_some() {
     let user = unescape_template_braces(proxy.username());
     if let Some(pass) = proxy.password() {
@@ -883,9 +889,9 @@ pub async fn create_windows_account_webview(
 
   static PROFILES: OnceLock<Mutex<HashMap<PathBuf, Arc<WindowsAccountWebView>>>> = OnceLock::new();
   let profile = {
-    let mut profiles = PROFILES.get_or_init(Default::default).lock().unwrap();
+    let mut profiles = PROFILES.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
     profiles.retain(|_, profile| Arc::strong_count(profile) > 1
-      || profile.browser_exit.lock().unwrap().as_ref().is_some_and(|(_, receiver)| {
+      || profile.browser_exit.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|(_, receiver)| {
         !*receiver.borrow() && receiver.has_changed().is_ok()
       }));
     Arc::clone(profiles.entry(profile_dir.to_path_buf()).or_default())
@@ -903,7 +909,7 @@ pub async fn create_windows_account_webview(
         if tokio::time::Instant::now() >= deadline {
           return Err("该账号的旧 WebView2 会话尚未退出，请稍后重新打开账号".to_string());
         }
-        let exit = profile.browser_exit.lock().unwrap().as_ref()
+        let exit = profile.browser_exit.lock().unwrap_or_else(|e| e.into_inner()).as_ref()
           .filter(|(_, receiver)| !*receiver.borrow() && receiver.has_changed().is_ok())
           .map(|(_, receiver)| receiver.clone());
         if let Some(mut exit) = exit {
@@ -936,7 +942,7 @@ async fn register_windows_browser_exit(
     let register = || -> windows::core::Result<()> {
       let mut pid = 0;
       view.controller().CoreWebView2()?.BrowserProcessId(&mut pid)?;
-      let mut tracked = profile.browser_exit.lock().unwrap();
+      let mut tracked = profile.browser_exit.lock().unwrap_or_else(|e| e.into_inner());
       if tracked.as_ref().is_some_and(|(previous_pid, receiver)| {
         *previous_pid == pid && !*receiver.borrow() && receiver.has_changed().is_ok()
       }) {
@@ -1563,6 +1569,7 @@ mod macos_traffic_lights {
     center_y: f64,
     installed: bool,
     in_fullscreen: bool,
+    pending_async: bool,
     observers: Vec<usize>,
     close_observer: Option<usize>,
   }
@@ -1679,6 +1686,95 @@ mod macos_traffic_lights {
     }
   }
 
+  unsafe fn schedule_async_apply(win_key: usize) {
+    if MainThreadMarker::new().is_none() || IN_REPOSITION.with(|f| f.get()) {
+      return;
+    }
+    let should_schedule = STATES.with(|cell| {
+      let Ok(mut map) = cell.try_borrow_mut() else {
+        return false;
+      };
+      let Some(state) = map.get_mut(&win_key) else {
+        return false;
+      };
+      if state.in_fullscreen || state.pending_async {
+        return false;
+      }
+      state.pending_async = true;
+      true
+    });
+    if !should_schedule {
+      return;
+    }
+    let run_loop: *mut AnyObject = msg_send![class!(NSRunLoop), mainRunLoop];
+    if run_loop.is_null() {
+      STATES.with(|cell| {
+        if let Ok(mut map) = cell.try_borrow_mut() {
+          if let Some(state) = map.get_mut(&win_key) {
+            state.pending_async = false;
+          }
+        }
+      });
+      return;
+    }
+    let common_mode = NSString::from_str("kCFRunLoopCommonModes");
+    let modes: *mut AnyObject = msg_send![class!(NSArray), arrayWithObject: &*common_mode];
+    let block = block2::RcBlock::new(move || {
+      let _ = catch_unwind(AssertUnwindSafe(|| {
+        if MainThreadMarker::new().is_none() {
+          return;
+        }
+        let action: Option<(Retained<AnyObject>, f64, f64)> = STATES.with(|cell| {
+          let Ok(mut map) = cell.try_borrow_mut() else {
+            return None;
+          };
+          let state = map.get_mut(&win_key)?;
+          state.pending_async = false;
+          if state.in_fullscreen {
+            return None;
+          }
+          let win = state.window.load()?;
+          Some((win, state.x, state.center_y))
+        });
+        if let Some((win, tx, ty)) = action {
+          unsafe { apply_layout(Retained::as_ptr(&win) as *mut AnyObject, tx, ty) };
+        }
+      }));
+    });
+    let _: () = msg_send![run_loop, performInModes: modes, block: &*block];
+  }
+
+  unsafe fn register_frame_observer(
+    center: *mut AnyObject,
+    view: *mut AnyObject,
+    win_key: usize,
+  ) -> Option<usize> {
+    if view.is_null() {
+      return None;
+    }
+    let _: () = msg_send![view, setPostsFrameChangedNotifications: objc2::runtime::Bool::YES];
+    let ns_name = NSString::from_str("NSViewFrameDidChangeNotification");
+    let block = block2::RcBlock::new(move |_note: *mut AnyObject| {
+      let _ = catch_unwind(AssertUnwindSafe(|| {
+        unsafe { schedule_async_apply(win_key) };
+      }));
+    });
+    let null_queue: *mut AnyObject = std::ptr::null_mut();
+    let token: *mut AnyObject = msg_send![
+      center,
+      addObserverForName: &*ns_name,
+      object: view,
+      queue: null_queue,
+      usingBlock: &*block
+    ];
+    if token.is_null() {
+      None
+    } else {
+      let _: *mut AnyObject = msg_send![token, retain];
+      Some(token as usize)
+    }
+  }
+
   unsafe fn register_window_observer(
     center: *mut AnyObject,
     main_queue: *mut AnyObject,
@@ -1715,7 +1811,10 @@ mod macos_traffic_lights {
           Some((win, state.x, state.center_y))
         });
         if let Some((win, tx, ty)) = action {
-          unsafe { apply_layout(Retained::as_ptr(&win) as *mut AnyObject, tx, ty) };
+          unsafe {
+            apply_layout(Retained::as_ptr(&win) as *mut AnyObject, tx, ty);
+            schedule_async_apply(win_key);
+          }
         }
       }));
     });
@@ -1750,6 +1849,7 @@ mod macos_traffic_lights {
         center_y,
         installed: false,
         in_fullscreen: false,
+        pending_async: false,
         observers: Vec::new(),
         close_observer: None,
       });
@@ -1781,6 +1881,19 @@ mod macos_traffic_lights {
         ] {
           if let Some(tok) = register_window_observer(center, main_queue, notif, ns_window, win_key, mode) {
             tokens.push(tok);
+          }
+        }
+        let close: *mut AnyObject = msg_send![ns_window, standardWindowButton: 0usize];
+        if !close.is_null() {
+          if let Some(tok) = register_frame_observer(center, close, win_key) {
+            tokens.push(tok);
+          }
+          let titlebar_view: *mut AnyObject = msg_send![close, superview];
+          if !titlebar_view.is_null() {
+            let titlebar_container: *mut AnyObject = msg_send![titlebar_view, superview];
+            if let Some(tok) = register_frame_observer(center, titlebar_container, win_key) {
+              tokens.push(tok);
+            }
           }
         }
 
@@ -1841,6 +1954,7 @@ mod macos_traffic_lights {
     });
     if !in_fs {
       apply_layout(ns_window, x, center_y);
+      schedule_async_apply(win_key);
     }
   }
 }
@@ -2192,6 +2306,51 @@ pub fn raise_windows_webview_to_front(webview: &tauri::Webview) {
   });
 }
 
+#[cfg(windows)]
+pub fn focus_windows_webview(webview: &tauri::Webview) {
+  let _ = webview.with_webview(|platform_wv| unsafe {
+    use webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC;
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{
+      GetAncestor, GetForegroundWindow, GetGUIThreadInfo, IsChild, GA_ROOT, GUITHREADINFO,
+    };
+
+    let controller = platform_wv.controller();
+    let mut hwnd = HWND::default();
+    if controller.ParentWindow(&mut hwnd).is_err() || hwnd.is_invalid() {
+      return;
+    }
+    let root = GetAncestor(hwnd, GA_ROOT);
+    if root.is_invalid() || GetForegroundWindow() != root {
+      return;
+    }
+    let mut gui = GUITHREADINFO {
+      cbSize: std::mem::size_of::<GUITHREADINFO>() as u32,
+      ..Default::default()
+    };
+    if GetGUIThreadInfo(0, &mut gui).is_err() || gui.hwndActive != root {
+      return;
+    }
+    let cur = gui.hwndFocus;
+    if cur == hwnd || (!cur.is_invalid() && IsChild(hwnd, cur).as_bool()) {
+      return;
+    }
+    let _ = controller.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+  });
+}
+
+#[cfg(desktop)]
+pub fn focus_desktop_webview(webview: &tauri::Webview) {
+  #[cfg(windows)]
+  focus_windows_webview(webview);
+  #[cfg(target_os = "macos")]
+  {
+    let _ = webview.set_focus();
+  }
+  #[cfg(not(any(target_os = "macos", windows)))]
+  let _ = webview;
+}
+
 #[cfg(desktop)]
 pub fn raise_desktop_webview_to_front(webview: &tauri::Webview) {
   #[cfg(target_os = "macos")]
@@ -2428,7 +2587,7 @@ pub async fn configure_windows_timezone(
       let core = match platform_wv.controller().CoreWebView2() {
         Ok(core) => core,
         Err(e) => {
-          if let Some(sender) = tx_slot.lock().unwrap().take() {
+          if let Some(sender) = tx_slot.lock().unwrap_or_else(|e| e.into_inner()).take() {
             let _ = sender.send(Err(format!("获取 CoreWebView2 失败: {e}")));
           }
           return;
@@ -2445,7 +2604,7 @@ pub async fn configure_windows_timezone(
           } else {
             Err(format!("设置 WebView2 时区失败: {err_code:?}"))
           };
-          if let Some(sender) = tx_cb.lock().unwrap().take() {
+          if let Some(sender) = tx_cb.lock().unwrap_or_else(|e| e.into_inner()).take() {
             let _ = sender.send(outcome);
           }
           Ok(())
@@ -2454,7 +2613,7 @@ pub async fn configure_windows_timezone(
       let method_ptr = PCWSTR(method_w.as_ptr());
       let params_ptr = PCWSTR(params_w.as_ptr());
       if let Err(e) = core.CallDevToolsProtocolMethod(method_ptr, params_ptr, &handler) {
-        if let Some(sender) = tx_slot.lock().unwrap().take() {
+        if let Some(sender) = tx_slot.lock().unwrap_or_else(|e| e.into_inner()).take() {
           let _ = sender.send(Err(format!("调用 WebView2 时区接口失败: {e}")));
         }
       }
@@ -5247,19 +5406,19 @@ pub async fn authenticate_macos_web_session(
   app
     .run_on_main_thread(move || {
       let Some(mtm) = MainThreadMarker::new() else {
-        if let Some(s) = tx_cell.lock().unwrap().take() {
+        if let Some(s) = tx_cell.lock().unwrap_or_else(|e| e.into_inner()).take() {
           let _ = s.send(Err("当前不在 macOS 主线程".to_string()));
         }
         return;
       };
       let Some(nsurl_cls) = AnyClass::get(c"NSURL") else {
-        if let Some(s) = tx_cell.lock().unwrap().take() {
+        if let Some(s) = tx_cell.lock().unwrap_or_else(|e| e.into_inner()).take() {
           let _ = s.send(Err("无法加载 NSURL".to_string()));
         }
         return;
       };
       let Some(auth_cls) = AnyClass::get(c"ASWebAuthenticationSession") else {
-        if let Some(s) = tx_cell.lock().unwrap().take() {
+        if let Some(s) = tx_cell.lock().unwrap_or_else(|e| e.into_inner()).take() {
           let _ = s.send(Err("系统不支持 ASWebAuthenticationSession".to_string()));
         }
         return;
@@ -5268,7 +5427,7 @@ pub async fn authenticate_macos_web_session(
       let ns_url: Option<Retained<AnyObject>> =
         unsafe { msg_send![nsurl_cls, URLWithString: &*ns_url_str] };
       let Some(ns_url) = ns_url else {
-        if let Some(s) = tx_cell.lock().unwrap().take() {
+        if let Some(s) = tx_cell.lock().unwrap_or_else(|e| e.into_inner()).take() {
           let _ = s.send(Err("Cue 登录地址无效".to_string()));
         }
         return;
@@ -5281,7 +5440,7 @@ pub async fn authenticate_macos_web_session(
         .map(|p| p as usize)
         .unwrap_or(0);
       if win_ptr == 0 {
-        if let Some(s) = tx_cell.lock().unwrap().take() {
+        if let Some(s) = tx_cell.lock().unwrap_or_else(|e| e.into_inner()).take() {
           let _ = s.send(Err("无法定位主窗口以展示系统授权弹窗".to_string()));
         }
         return;
@@ -5312,12 +5471,12 @@ pub async fn authenticate_macos_web_session(
           Err("未收到 Cue 登录回调".to_string())
         };
 
-        if let Some(s) = tx_inner.lock().unwrap().take() {
+        if let Some(s) = tx_inner.lock().unwrap_or_else(|e| e.into_inner()).take() {
           let _ = s.send(outcome);
         }
 
         let (raw_sess, raw_anchor) = {
-          let mut guard = session_ptr_cleanup.lock().unwrap();
+          let mut guard = session_ptr_cleanup.lock().unwrap_or_else(|e| e.into_inner());
           let pair = *guard;
           *guard = (0, 0);
           pair
@@ -5344,7 +5503,7 @@ pub async fn authenticate_macos_web_session(
         ]
       };
       let Some(session) = (unsafe { Retained::from_raw(raw_sess_init) }) else {
-        if let Some(s) = tx_cell.lock().unwrap().take() {
+        if let Some(s) = tx_cell.lock().unwrap_or_else(|e| e.into_inner()).take() {
           let _ = s.send(Err("初始化系统认证会话失败".to_string()));
         }
         return;
@@ -5357,12 +5516,12 @@ pub async fn authenticate_macos_web_session(
 
       let raw_sess = Retained::into_raw(session.clone()) as usize;
       let raw_anchor = Retained::into_raw(anchor) as usize;
-      *session_ptr_cell.lock().unwrap() = (raw_sess, raw_anchor);
+      *session_ptr_cell.lock().unwrap_or_else(|e| e.into_inner()) = (raw_sess, raw_anchor);
 
       let started: Bool = unsafe { msg_send![&*session, start] };
       if !started.as_bool() {
         let (s_ptr, a_ptr) = {
-          let mut g = session_ptr_cell.lock().unwrap();
+          let mut g = session_ptr_cell.lock().unwrap_or_else(|e| e.into_inner());
           let pair = *g;
           *g = (0, 0);
           pair
@@ -5375,7 +5534,7 @@ pub async fn authenticate_macos_web_session(
             let _ = Retained::from_raw(a_ptr as *mut MaamWebAuthAnchorProvider);
           }
         }
-        if let Some(s) = tx_cell.lock().unwrap().take() {
+        if let Some(s) = tx_cell.lock().unwrap_or_else(|e| e.into_inner()).take() {
           let _ = s.send(Err("无法拉起 macOS 系统登录窗".to_string()));
         }
       }
@@ -5383,6 +5542,171 @@ pub async fn authenticate_macos_web_session(
     .map_err(|e| format!("调度系统浏览器登录失败: {e}"))?;
 
   rx.await.map_err(|_| "系统浏览器登录被中断".to_string())?
+}
+
+#[cfg(windows)]
+pub fn windows_manager_sw_flag_path(base_dir: &std::path::Path) -> std::path::PathBuf {
+  base_dir.join("manager-webview2-sw-render-v2.flag")
+}
+
+#[cfg(windows)]
+pub fn windows_os_build_number() -> Option<u32> {
+  use windows::core::HSTRING;
+  use windows::Win32::Foundation::ERROR_SUCCESS;
+  use windows::Win32::System::Registry::{RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ};
+
+  let subkey = HSTRING::from(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion");
+  let value_name = HSTRING::from("CurrentBuildNumber");
+  let mut buf = [0u16; 64];
+  let mut bytes = (buf.len() * std::mem::size_of::<u16>()) as u32;
+  let status = unsafe {
+    RegGetValueW(
+      HKEY_LOCAL_MACHINE,
+      &subkey,
+      &value_name,
+      RRF_RT_REG_SZ,
+      None,
+      Some(buf.as_mut_ptr().cast()),
+      Some(&mut bytes),
+    )
+  };
+  if status != ERROR_SUCCESS {
+    return None;
+  }
+  let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+  String::from_utf16_lossy(&buf[..len]).trim().parse::<u32>().ok()
+}
+
+#[cfg(windows)]
+pub fn windows_manager_should_use_sw_render(base_dir: &std::path::Path) -> bool {
+  let _ = std::fs::remove_file(base_dir.join("manager-webview2-sw-render.flag"));
+  let flag_path = windows_manager_sw_flag_path(base_dir);
+  if let Ok(v) = std::env::var("MAAM_WEBVIEW2_SW") {
+    match v.trim().to_ascii_lowercase().as_str() {
+      "1" | "true" | "yes" => return true,
+      "0" | "false" | "no" => {
+        let _ = std::fs::remove_file(&flag_path);
+        return false;
+      }
+      _ => {}
+    }
+  }
+  if let Ok(meta) = std::fs::metadata(&flag_path) {
+    if let Ok(modified) = meta.modified() {
+      if let Ok(age) = std::time::SystemTime::now().duration_since(modified) {
+        if age > std::time::Duration::from_secs(7 * 24 * 3600) {
+          let _ = std::fs::remove_file(&flag_path);
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+  false
+}
+
+#[cfg(windows)]
+pub fn windows_manager_webview_args(software_render: bool) -> String {
+  if software_render {
+    "--disable-gpu --disable-gpu-compositing --disable-gpu-sandbox --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion".to_string()
+  } else {
+    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion".to_string()
+  }
+}
+
+#[cfg(windows)]
+pub fn configure_windows_manager_webview_background(webview: &tauri::Webview) {
+  let _ = webview.with_webview(|pwv| unsafe {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+      ICoreWebView2Controller2, COREWEBVIEW2_COLOR,
+    };
+    use windows::core::Interface;
+
+    let controller = pwv.controller();
+    let _ = controller.SetIsVisible(true);
+    if let Ok(controller2) = controller.cast::<ICoreWebView2Controller2>() {
+      let _ = controller2.SetDefaultBackgroundColor(COREWEBVIEW2_COLOR {
+        A: 255,
+        R: 245,
+        G: 247,
+        B: 251,
+      });
+    }
+  });
+}
+
+#[cfg(windows)]
+pub fn attach_windows_manager_recovery(
+  webview: &tauri::Webview,
+  sw_flag_path: std::path::PathBuf,
+  on_gpu_failure: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
+) {
+  let _ = webview.with_webview(move |pwv| unsafe {
+    use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+    use std::sync::Arc;
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+      COREWEBVIEW2_PROCESS_FAILED_KIND,
+      COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED,
+      COREWEBVIEW2_PROCESS_FAILED_KIND_GPU_PROCESS_EXITED,
+      COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED,
+      COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE,
+    };
+    use webview2_com::ProcessFailedEventHandler;
+
+    let controller = pwv.controller();
+    let _ = controller.SetIsVisible(true);
+    if let Ok(core) = controller.CoreWebView2() {
+      let reload_count = Arc::new(AtomicU8::new(0));
+      let reload_count_cb = Arc::clone(&reload_count);
+      let gpu_triggered = Arc::new(AtomicBool::new(false));
+      let gpu_triggered_cb = Arc::clone(&gpu_triggered);
+      let flag_cb = sw_flag_path.clone();
+      let gpu_cb = on_gpu_failure.clone();
+      let handler = ProcessFailedEventHandler::create(Box::new(move |view, args| {
+        let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND(-1);
+        if let Some(a) = args {
+          let _ = unsafe { a.ProcessFailedKind(&mut kind) };
+        }
+        let is_fatal_render_or_gpu = kind
+          == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED
+          || kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED
+          || kind == COREWEBVIEW2_PROCESS_FAILED_KIND_GPU_PROCESS_EXITED;
+        if is_fatal_render_or_gpu {
+          if let Some(parent) = flag_cb.parent() {
+            let _ = std::fs::create_dir_all(parent);
+          }
+          let _ = std::fs::write(&flag_cb, b"1");
+          if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_GPU_PROCESS_EXITED {
+            if !gpu_triggered_cb.swap(true, Ordering::SeqCst) {
+              if let Some(cb) = &gpu_cb {
+                cb();
+              }
+            }
+          } else if reload_count_cb.fetch_add(1, Ordering::SeqCst) < 3 {
+            if let Some(v) = view {
+              unsafe {
+                let _ = v.Reload();
+              }
+            }
+          }
+        }
+        Ok(())
+      }));
+      let mut token = 0i64;
+      let _ = core.add_ProcessFailed(&handler, &mut token);
+    }
+  });
+}
+
+#[cfg(windows)]
+pub fn force_show_and_reload_windows_webview(webview: &tauri::Webview) {
+  let _ = webview.with_webview(|pwv| unsafe {
+    let controller = pwv.controller();
+    let _ = controller.SetIsVisible(true);
+    if let Ok(core) = controller.CoreWebView2() {
+      let _ = core.Reload();
+    }
+  });
 }
 
 #[cfg(windows)]
@@ -5464,7 +5788,7 @@ pub async fn try_suspend_windows_webview(webview: &tauri::Webview) -> bool {
     let controller = pwv.controller();
     let mut visible = BOOL::default();
     if controller.IsVisible(&mut visible).is_ok() && visible.as_bool() {
-      if let Some(sender) = tx_outer.lock().unwrap().take() {
+      if let Some(sender) = tx_outer.lock().unwrap_or_else(|e| e.into_inner()).take() {
         let _ = sender.send(false);
       }
       return;
@@ -5484,7 +5808,7 @@ pub async fn try_suspend_windows_webview(webview: &tauri::Webview) -> bool {
     let core3 = match core.cast::<ICoreWebView2_3>() {
       Ok(c) => c,
       Err(_) => {
-        if let Some(sender) = tx_outer.lock().unwrap().take() {
+        if let Some(sender) = tx_outer.lock().unwrap_or_else(|e| e.into_inner()).take() {
           let _ = sender.send(false);
         }
         return;
@@ -5492,20 +5816,20 @@ pub async fn try_suspend_windows_webview(webview: &tauri::Webview) -> bool {
     };
     let mut suspended = BOOL::default();
     if core3.IsSuspended(&mut suspended).is_ok() && suspended.as_bool() {
-      if let Some(sender) = tx_outer.lock().unwrap().take() {
+      if let Some(sender) = tx_outer.lock().unwrap_or_else(|e| e.into_inner()).take() {
         let _ = sender.send(true);
       }
       return;
     }
     let tx_cb = std::sync::Arc::clone(&tx_outer);
     let handler = TrySuspendCompletedHandler::create(Box::new(move |err_code, is_ok| {
-      if let Some(sender) = tx_cb.lock().unwrap().take() {
+      if let Some(sender) = tx_cb.lock().unwrap_or_else(|e| e.into_inner()).take() {
         let _ = sender.send(err_code.is_ok() && is_ok);
       }
       Ok(())
     }));
     if core3.TrySuspend(&handler).is_err() {
-      if let Some(sender) = tx_outer.lock().unwrap().take() {
+      if let Some(sender) = tx_outer.lock().unwrap_or_else(|e| e.into_inner()).take() {
         let _ = sender.send(false);
       }
     }
@@ -5624,6 +5948,67 @@ pub fn new_reqwest_client_builder() -> reqwest::ClientBuilder {
   new_reqwest_client_builder_with_alpn(false)
 }
 
+#[derive(Debug)]
+struct AcceptAllCertsVerifier;
+
+impl rustls::client::danger::ServerCertVerifier for AcceptAllCertsVerifier {
+  fn verify_server_cert(
+    &self,
+    _end_entity: &rustls::pki_types::CertificateDer<'_>,
+    _intermediates: &[rustls::pki_types::CertificateDer<'_>],
+    _server_name: &rustls::pki_types::ServerName<'_>,
+    _ocsp_response: &[u8],
+    _now: rustls::pki_types::UnixTime,
+  ) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
+    Ok(rustls::client::danger::ServerCertVerified::assertion())
+  }
+
+  fn verify_tls12_signature(
+    &self,
+    _message: &[u8],
+    _cert: &rustls::pki_types::CertificateDer<'_>,
+    _dss: &rustls::DigitallySignedStruct,
+  ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+    Ok(rustls::client::danger::HandshakeSignatureValid::assertion())
+  }
+
+  fn verify_tls13_signature(
+    &self,
+    _message: &[u8],
+    _cert: &rustls::pki_types::CertificateDer<'_>,
+    _dss: &rustls::DigitallySignedStruct,
+  ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+    Ok(rustls::client::danger::HandshakeSignatureValid::assertion())
+  }
+
+  fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
+    rustls::crypto::ring::default_provider()
+      .signature_verification_algorithms
+      .supported_schemes()
+  }
+}
+
+pub fn new_reqwest_client_builder_insecure_http1() -> reqwest::ClientBuilder {
+  use std::sync::{Arc, OnceLock};
+  static TLS_CFG_INSECURE_H1: OnceLock<Arc<rustls::ClientConfig>> = OnceLock::new();
+  let cfg = TLS_CFG_INSECURE_H1.get_or_init(|| {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let mut tls = rustls::ClientConfig::builder_with_provider(Arc::new(
+      rustls::crypto::ring::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .expect("valid default TLS versions")
+    .dangerous()
+    .with_custom_certificate_verifier(Arc::new(AcceptAllCertsVerifier))
+    .with_no_client_auth();
+    tls.alpn_protocols = vec![b"http/1.1".to_vec()];
+    Arc::new(tls)
+  });
+  reqwest::Client::builder()
+    .tls_backend_preconfigured((**cfg).clone())
+    .http1_only()
+}
+
 fn classify_proxy_probe_status(code: u16) -> Result<(), String> {
   match code {
     407 => Err("代理鉴权失败 (HTTP 407)".to_string()),
@@ -5632,6 +6017,175 @@ fn classify_proxy_probe_status(code: u16) -> Result<(), String> {
     429 => Err("出口 IP 被限流 (HTTP 429)".to_string()),
     500..=599 => Err(format!("上游或目标站异常 (HTTP {code})")),
     _ => Ok(()),
+  }
+}
+
+fn collect_error_chain_text(err: &(dyn std::error::Error + 'static)) -> String {
+  let mut parts: Vec<String> = Vec::new();
+  let mut cur: Option<&(dyn std::error::Error + 'static)> = Some(err);
+  let mut depth = 0usize;
+  while let Some(e) = cur {
+    let s = e.to_string();
+    let trimmed = s.trim();
+    if !trimmed.is_empty() && !parts.iter().any(|p| p == trimmed) {
+      parts.push(trimmed.to_string());
+    }
+    cur = e.source();
+    depth += 1;
+    if depth >= 8 {
+      break;
+    }
+  }
+  parts.join(" | ")
+}
+
+fn is_local_loopback_proxy(url: &url::Url) -> bool {
+  url
+    .host_str()
+    .map(|h| {
+      let clean = h.trim_matches(['[', ']']);
+      clean == "127.0.0.1" || clean == "::1" || clean.eq_ignore_ascii_case("localhost")
+    })
+    .unwrap_or(false)
+}
+
+fn has_http_status_token(low: &str, code: &str) -> bool {
+  low.contains(&format!("http/1.1 {code}"))
+    || low.contains(&format!("http/1.0 {code}"))
+    || low.contains(&format!("http/2 {code}"))
+    || low.contains(&format!("status {code}"))
+    || low.contains(&format!("status: {code}"))
+    || low.contains(&format!("code {code}"))
+    || low.contains(&format!("({code})"))
+    || low.contains(&format!(" {code} "))
+}
+
+fn describe_proxy_probe_error(
+  err: &reqwest::Error,
+  used_proxy: bool,
+  effective_proxy: Option<&url::Url>,
+  elapsed_ms: u64,
+  for_latency_probe: bool,
+) -> String {
+  if used_proxy {
+    if let Some(proxy_url) = effective_proxy {
+      if let Some(bridge_err) = crate::proxy_bridge::take_recent_bridge_error_for_url(proxy_url) {
+        return bridge_err;
+      }
+    }
+  }
+
+  let chain = collect_error_chain_text(err);
+  let low_raw = chain.to_ascii_lowercase();
+  let low = if let Some(u) = err.url() {
+    low_raw.replace(&u.as_str().to_ascii_lowercase(), "")
+  } else {
+    low_raw
+  };
+  let is_local_proxy = effective_proxy.is_some_and(is_local_loopback_proxy);
+
+  if err.is_timeout() || low.contains("timed out") || low.contains("timeout") {
+    return if err.is_connect() {
+      if used_proxy {
+        "连接代理或目标握手超时".to_string()
+      } else {
+        "连接目标超时".to_string()
+      }
+    } else {
+      "等待响应超时（节点延迟过高或无响应）".to_string()
+    };
+  }
+
+  if err.status().map(|s| s.as_u16()) == Some(407)
+    || has_http_status_token(&low, "407")
+    || low.contains("proxy authentication")
+  {
+    return "代理认证失败（HTTP 407），请检查用户名或密码".to_string();
+  }
+  if err.status().map(|s| s.as_u16()) == Some(502)
+    || has_http_status_token(&low, "502")
+    || low.contains("bad gateway")
+  {
+    if is_local_proxy {
+      if let Some(sb_hint) = crate::singbox_sidecar::recent_runtime_stderr_hint() {
+        return format!("代理节点上游建连失败（502 · {sb_hint}）");
+      }
+    }
+    return "代理节点上游建连失败（HTTP 502），请检查节点参数、前置代理或节点是否失效".to_string();
+  }
+  if err.status().map(|s| s.as_u16()) == Some(503)
+    || has_http_status_token(&low, "503")
+    || low.contains("service unavailable")
+  {
+    return "代理节点服务不可用（HTTP 503）".to_string();
+  }
+  if err.status().map(|s| s.as_u16()) == Some(403)
+    || has_http_status_token(&low, "403")
+    || low.contains("forbidden")
+  {
+    return "代理拒绝转发该目标（HTTP 403）".to_string();
+  }
+  if low.contains("connection refused") || low.contains("os error 61") || low.contains("os error 111") || low.contains("os error 10061") {
+    if used_proxy {
+      if is_local_proxy {
+        return "本地代理核心端口拒绝连接（Connection Refused），可能内核未就绪或被安全软件拦截".to_string();
+      }
+      return "代理服务器拒绝连接（Connection Refused），请检查 IP/端口是否开放".to_string();
+    }
+    return "目标服务器拒绝连接（Connection Refused）".to_string();
+  }
+  if low.contains("dns") || low.contains("failed to lookup") || low.contains("no such host") || low.contains("nodename nor servname") {
+    return "域名 DNS 解析失败，请检查代理地址或本地 DNS".to_string();
+  }
+  if low.contains("certificate") || low.contains("unknown issuer") || low.contains("invalid peer cert") || low.contains("x509") {
+    return "TLS 证书校验失败".to_string();
+  }
+  if low.contains("tls") || low.contains("ssl") || low.contains("handshake") || low.contains("alert") {
+    return "TLS/协议握手失败（请检查协议类型、加密/Reality 参数或系统时间）".to_string();
+  }
+  if low.contains("unsuccessful tunnel") {
+    if is_local_proxy {
+      if let Some(sb_hint) = crate::singbox_sidecar::recent_runtime_stderr_hint() {
+        return format!("代理隧道建立失败（{sb_hint}）");
+      }
+    }
+    return "代理 CONNECT 隧道建立失败（请检查代理权限、目标限制或节点有效性）".to_string();
+  }
+  if low.contains("connection reset")
+    || low.contains("os error 54")
+    || low.contains("os error 104")
+    || low.contains("os error 10054")
+    || low.contains("unexpected eof")
+    || low.contains("incomplete message")
+    || low.contains("connection closed")
+    || low.contains("broken pipe")
+  {
+    if is_local_proxy {
+      if let Some(sb_hint) = crate::singbox_sidecar::recent_runtime_stderr_hint() {
+        return format!("代理连接被重置/提前断开（{sb_hint}）");
+      }
+    }
+    return if used_proxy && elapsed_ms <= 30 {
+      "代理节点立即断开连接（Reset/EOF，常见于节点配置/UUID/加密/防封策略不匹配或节点已下线）".to_string()
+    } else {
+      "代理连接被重置或提前断开（Reset/EOF）".to_string()
+    };
+  }
+  if low.contains("network is unreachable") || low.contains("no route to host") || low.contains("host is unreachable") {
+    return "网络不可达或无路由（如开启了绕过 TUN，可尝试关闭后重试）".to_string();
+  }
+
+  let short_detail: String = chain.chars().take(120).collect();
+  if err.is_connect() {
+    if used_proxy {
+      format!("代理建连失败（{short_detail}）")
+    } else if for_latency_probe {
+      format!("无法连接到测速服务器（{short_detail}）")
+    } else {
+      format!("无法连接到目标服务器（{short_detail}）")
+    }
+  } else {
+    format!("请求失败: {short_detail}")
   }
 }
 
@@ -5648,15 +6202,17 @@ pub async fn test_account_proxy(target_url: &str, raw_proxy: &str) -> Result<Pro
 
   let mut builder = new_reqwest_client_builder()
     .user_agent("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15")
-    .connect_timeout(std::time::Duration::from_secs(4))
-    .timeout(std::time::Duration::from_secs(6))
+    .connect_timeout(std::time::Duration::from_secs(12))
+    .timeout(std::time::Duration::from_secs(15))
     .pool_max_idle_per_host(1)
     .redirect(reqwest::redirect::Policy::none());
 
+  let mut effective_proxy_url: Option<url::Url> = None;
   if let Some(ref proxy_url) = proxy_opt {
     let effective = crate::proxy_bridge::resolve_local_http_proxy(proxy_url)?;
     let proxy = reqwest::Proxy::all(effective.as_str())
       .map_err(|e| format!("构造代理客户端失败: {e}"))?;
+    effective_proxy_url = Some(effective);
     builder = builder.proxy(proxy);
   }
 
@@ -5693,6 +6249,7 @@ pub async fn test_account_proxy(target_url: &str, raw_proxy: &str) -> Result<Pro
         &send_probe,
         target_host,
         used_proxy,
+        effective_proxy_url.as_ref(),
       )
       .await;
     }
@@ -5705,6 +6262,7 @@ pub async fn test_account_proxy(target_url: &str, raw_proxy: &str) -> Result<Pro
     &send_probe,
     target_host,
     used_proxy,
+    effective_proxy_url.as_ref(),
   )
   .await
 }
@@ -5716,6 +6274,7 @@ async fn finish_two_phase_probe<F, Fut>(
   send_probe: &F,
   target_host: String,
   used_proxy: bool,
+  effective_proxy: Option<&url::Url>,
 ) -> Result<ProxyTestResult, String>
 where
   F: Fn(bool) -> Fut,
@@ -5727,17 +6286,7 @@ where
   let resp = match cold_res {
     Ok(r) => r,
     Err(err) => {
-      let reason = if err.is_timeout() {
-        "连接超时".to_string()
-      } else if err.is_connect() {
-        if used_proxy {
-          "无法连接到代理或代理握手失败".to_string()
-        } else {
-          "无法连接到目标服务器".to_string()
-        }
-      } else {
-        format!("请求失败: {err}")
-      };
+      let reason = describe_proxy_probe_error(&err, used_proxy, effective_proxy, cold_ms, false);
       return Ok(ProxyTestResult {
         ok: false,
         latency_ms: cold_ms,
@@ -5826,13 +6375,14 @@ where
 const PROXY_LATENCY_PROBE_URLS: [&str; 3] = [
   "http://www.gstatic.com/generate_204",
   "http://cp.cloudflare.com/generate_204",
-  "https://cp.cloudflare.com/generate_204",
+  "http://connectivitycheck.gstatic.com/generate_204",
 ];
 
 async fn probe_generate_204(
   client: &reqwest::Client,
   url: &str,
   used_proxy: bool,
+  effective_proxy: Option<&url::Url>,
 ) -> (ProxyTestResult, bool) {
   let prefix = if used_proxy { "代理连通" } else { "系统网络连通" };
   let err_prefix = if used_proxy { "代理不可用" } else { "连接失败" };
@@ -5849,17 +6399,7 @@ async fn probe_generate_204(
     Ok(r) => r,
     Err(err) => {
       let should_fallback = !(err.is_connect() && elapsed_ms < 50);
-      let reason = if err.is_timeout() {
-        "连接超时".to_string()
-      } else if err.is_connect() {
-        if used_proxy {
-          "无法连接到代理或代理握手失败".to_string()
-        } else {
-          "无法连接到测速服务器".to_string()
-        }
-      } else {
-        format!("请求失败: {err}")
-      };
+      let reason = describe_proxy_probe_error(&err, used_proxy, effective_proxy, elapsed_ms, true);
       return (
         ProxyTestResult {
           ok: false,
@@ -5897,7 +6437,25 @@ async fn probe_generate_204(
     );
   }
 
-  let latency_ms = elapsed_ms.max(1);
+  let mut latency_ms = elapsed_ms.max(1);
+  if let Ok(Ok(warm_resp)) = tokio::time::timeout(
+    std::time::Duration::from_secs(5),
+    async {
+      let s = std::time::Instant::now();
+      let r = client.get(url).send().await;
+      (s.elapsed().as_millis() as u64, r)
+    },
+  )
+  .await
+  .map(|(ms, r)| r.map(|resp| (ms, resp)))
+  {
+    let warm_code = warm_resp.0;
+    let warm_status = warm_resp.1.status().as_u16();
+    let _ = warm_resp.1.bytes().await;
+    if classify_proxy_probe_status(warm_status).is_ok() {
+      latency_ms = warm_code.min(elapsed_ms).max(1);
+    }
+  }
   (
     ProxyTestResult {
       ok: true,
@@ -5921,15 +6479,17 @@ pub async fn test_proxy_node_latency(raw_proxy: &str) -> Result<ProxyTestResult,
   let mut builder = new_reqwest_client_builder_with_alpn(true)
     .http1_only()
     .user_agent("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15")
-    .connect_timeout(std::time::Duration::from_secs(5))
-    .timeout(std::time::Duration::from_secs(8))
+    .connect_timeout(std::time::Duration::from_secs(10))
+    .timeout(std::time::Duration::from_secs(12))
     .pool_max_idle_per_host(1)
     .redirect(reqwest::redirect::Policy::none());
 
+  let mut effective_proxy_url: Option<url::Url> = None;
   if let Some(ref proxy_url) = proxy_opt {
     let effective = crate::proxy_bridge::resolve_local_http_proxy(proxy_url)?;
     let proxy = reqwest::Proxy::all(effective.as_str())
       .map_err(|e| format!("构造代理客户端失败: {e}"))?;
+    effective_proxy_url = Some(effective);
     builder = builder.proxy(proxy);
   }
 
@@ -5939,7 +6499,8 @@ pub async fn test_proxy_node_latency(raw_proxy: &str) -> Result<ProxyTestResult,
 
   let mut last_res: Option<ProxyTestResult> = None;
   for url in PROXY_LATENCY_PROBE_URLS {
-    let (res, should_fallback) = probe_generate_204(&client, url, used_proxy).await;
+    let (res, should_fallback) =
+      probe_generate_204(&client, url, used_proxy, effective_proxy_url.as_ref()).await;
     if res.ok || !should_fallback {
       return Ok(res);
     }
@@ -5948,12 +6509,212 @@ pub async fn test_proxy_node_latency(raw_proxy: &str) -> Result<ProxyTestResult,
   Ok(last_res.expect("PROXY_LATENCY_PROBE_URLS is non-empty"))
 }
 
+pub async fn test_proxy_node_for_target(
+  raw_proxy: &str,
+  target_url: Option<&str>,
+) -> Result<ProxyTestResult, String> {
+  let clean_target = target_url.map(str::trim).filter(|s| !s.is_empty());
+  let Some(url) = clean_target else {
+    return test_proxy_node_latency(raw_proxy).await;
+  };
+  let proxy_opt = parse_account_proxy(raw_proxy)?;
+  let used_proxy = proxy_opt.is_some();
+  let target_host = url::Url::parse(url)
+    .ok()
+    .and_then(|u| u.host_str().map(str::to_string))
+    .unwrap_or_else(|| url.to_string());
+
+  let mut builder = new_reqwest_client_builder_with_alpn(true)
+    .user_agent("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15")
+    .connect_timeout(std::time::Duration::from_secs(8))
+    .timeout(std::time::Duration::from_secs(12))
+    .pool_max_idle_per_host(1)
+    .redirect(reqwest::redirect::Policy::limited(2));
+
+  let mut effective_proxy_url: Option<url::Url> = None;
+  if let Some(ref proxy_url) = proxy_opt {
+    let effective = crate::proxy_bridge::resolve_local_http_proxy(proxy_url)?;
+    let proxy = reqwest::Proxy::all(effective.as_str())
+      .map_err(|e| format!("构造代理客户端失败: {e}"))?;
+    effective_proxy_url = Some(effective);
+    builder = builder.proxy(proxy);
+  }
+
+  let client = builder
+    .build()
+    .map_err(|e| format!("初始化目标站测速客户端失败: {e}"))?;
+
+  let start = std::time::Instant::now();
+  let res = client
+    .get(url)
+    .header(reqwest::header::ACCEPT, "text/html,application/xhtml+xml,*/*")
+    .send()
+    .await;
+  let elapsed_ms = start.elapsed().as_millis() as u64;
+
+  let mut resp = match res {
+    Ok(r) => r,
+    Err(err) => {
+      let reason = describe_proxy_probe_error(
+        &err,
+        used_proxy,
+        effective_proxy_url.as_ref(),
+        elapsed_ms,
+        true,
+      );
+      return Ok(ProxyTestResult {
+        ok: false,
+        latency_ms: elapsed_ms,
+        status_code: None,
+        target_host,
+        used_proxy,
+        message: format!("目标站不可达（{reason}，耗时 {elapsed_ms} ms）"),
+        exit_ip: None,
+        exit_location: None,
+        route_label: None,
+      });
+    }
+  };
+
+  let code = resp.status().as_u16();
+  let cf_challenge = resp
+    .headers()
+    .get("cf-mitigated")
+    .and_then(|v| v.to_str().ok())
+    .is_some_and(|v| v.eq_ignore_ascii_case("challenge"));
+
+  let mut body_prefix = Vec::with_capacity(8192);
+  while body_prefix.len() < 8192 {
+    match resp.chunk().await {
+      Ok(Some(chunk)) => {
+        let take = (8192 - body_prefix.len()).min(chunk.len());
+        body_prefix.extend_from_slice(&chunk[..take]);
+        if take < chunk.len() {
+          break;
+        }
+      }
+      _ => break,
+    }
+  }
+  let body_lower = String::from_utf8_lossy(&body_prefix).to_ascii_lowercase();
+  let blocked_by_body = body_lower.contains("just a moment...")
+    || body_lower.contains("attention required! | cloudflare")
+    || body_lower.contains("not available in your country")
+    || body_lower.contains("region is not supported")
+    || body_lower.contains("unsupported_country")
+    || body_lower.contains("access denied")
+    || body_lower.contains("you have been blocked");
+
+  let latency_ms = elapsed_ms.max(1);
+  if code == 407 {
+    return Ok(ProxyTestResult {
+      ok: false,
+      latency_ms,
+      status_code: Some(code),
+      target_host,
+      used_proxy,
+      message: format!("代理鉴权失败 (HTTP {code})"),
+      exit_ip: None,
+      exit_location: None,
+      route_label: None,
+    });
+  }
+  if cf_challenge || matches!(code, 403 | 429 | 451) || blocked_by_body {
+    return Ok(ProxyTestResult {
+      ok: false,
+      latency_ms,
+      status_code: Some(code),
+      target_host,
+      used_proxy,
+      message: format!("被目标站拦截/地区受限 (HTTP {code})"),
+      exit_ip: None,
+      exit_location: None,
+      route_label: None,
+    });
+  }
+  if code >= 500 {
+    return Ok(ProxyTestResult {
+      ok: false,
+      latency_ms,
+      status_code: Some(code),
+      target_host,
+      used_proxy,
+      message: format!("目标站/网关异常 (HTTP {code})"),
+      exit_ip: None,
+      exit_location: None,
+      route_label: None,
+    });
+  }
+  if code < 400 || code == 401 {
+    let mut final_latency_ms = latency_ms;
+    if let Ok((warm_ms, Ok(warm_resp))) = tokio::time::timeout(
+      std::time::Duration::from_secs(4),
+      async {
+        let s = std::time::Instant::now();
+        let r = client
+          .head(url)
+          .header(reqwest::header::ACCEPT, "text/html,application/xhtml+xml,*/*")
+          .send()
+          .await;
+        (s.elapsed().as_millis() as u64, r)
+      },
+    )
+    .await
+    {
+      let _ = warm_resp.status();
+      final_latency_ms = warm_ms.min(latency_ms).max(1);
+    }
+    return Ok(ProxyTestResult {
+      ok: true,
+      latency_ms: final_latency_ms,
+      status_code: Some(code),
+      target_host,
+      used_proxy,
+      message: format!("目标站可达 · 延迟 {final_latency_ms}ms (HTTP {code})"),
+      exit_ip: None,
+      exit_location: None,
+      route_label: None,
+    });
+  }
+  Ok(ProxyTestResult {
+    ok: false,
+    latency_ms,
+    status_code: Some(code),
+    target_host,
+    used_proxy,
+    message: format!("目标站响应异常 (HTTP {code})"),
+    exit_ip: None,
+    exit_location: None,
+    route_label: None,
+  })
+}
+
+fn parse_valid_exit_ip(raw: &str) -> Option<String> {
+  let trimmed = raw.trim();
+  if trimmed.parse::<std::net::IpAddr>().is_ok() {
+    Some(trimmed.to_string())
+  } else {
+    None
+  }
+}
+
+fn format_exit_location(country: &str, city: &str) -> Option<String> {
+  let c = country.trim();
+  let t = city.trim();
+  match (c.is_empty(), t.is_empty()) {
+    (false, false) => Some(format!("{c} · {t}")),
+    (false, true) => Some(c.to_string()),
+    (true, false) => Some(t.to_string()),
+    (true, true) => None,
+  }
+}
+
 pub async fn probe_proxy_exit_ip(raw_proxy: &str) -> Option<(String, Option<String>)> {
   let proxy_opt = parse_account_proxy(raw_proxy).ok()?;
   let mut builder = new_reqwest_client_builder()
     .user_agent("curl/8.7.1")
-    .connect_timeout(std::time::Duration::from_secs(3))
-    .timeout(std::time::Duration::from_millis(3500))
+    .connect_timeout(std::time::Duration::from_secs(10))
+    .timeout(std::time::Duration::from_secs(12))
     .redirect(reqwest::redirect::Policy::none());
   if let Some(ref proxy_url) = proxy_opt {
     let effective = crate::proxy_bridge::resolve_local_http_proxy(proxy_url).ok()?;
@@ -5962,45 +6723,107 @@ pub async fn probe_proxy_exit_ip(raw_proxy: &str) -> Option<(String, Option<Stri
   }
   let client = builder.build().ok()?;
 
-  if let Ok(resp) = client.get("https://ipinfo.io/json").send().await {
-    if resp.status().is_success() {
-      if let Ok(val) = resp.json::<serde_json::Value>().await {
-        if let Some(ip) = val.get("ip").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()) {
-          let country = val.get("country").and_then(|v| v.as_str()).map(str::trim).unwrap_or("");
-          let city = val.get("city").and_then(|v| v.as_str()).map(str::trim).unwrap_or("");
-          let loc = match (country.is_empty(), city.is_empty()) {
-            (false, false) => Some(format!("{country} · {city}")),
-            (false, true) => Some(country.to_string()),
-            (true, false) => Some(city.to_string()),
-            (true, true) => None,
-          };
-          return Some((ip.to_string(), loc));
-        }
+  let mut set: tokio::task::JoinSet<Option<(String, Option<String>)>> = tokio::task::JoinSet::new();
+
+  {
+    let c = client.clone();
+    set.spawn(async move {
+      let resp = c.get("https://ipinfo.io/json").send().await.ok()?;
+      if !resp.status().is_success() {
+        return None;
       }
-    }
+      let val = resp.json::<serde_json::Value>().await.ok()?;
+      let ip = parse_valid_exit_ip(val.get("ip")?.as_str()?)?;
+      let country = val.get("country").and_then(|v| v.as_str()).unwrap_or("");
+      let city = val.get("city").and_then(|v| v.as_str()).unwrap_or("");
+      Some((ip, format_exit_location(country, city)))
+    });
   }
 
-  let mut fallback_builder = new_reqwest_client_builder()
-    .user_agent("curl/8.7.1")
-    .connect_timeout(std::time::Duration::from_secs(3))
-    .timeout(std::time::Duration::from_secs(3))
-    .redirect(reqwest::redirect::Policy::none());
-  if let Some(ref proxy_url) = proxy_opt {
-    let effective = crate::proxy_bridge::resolve_local_http_proxy(proxy_url).ok()?;
-    let proxy = reqwest::Proxy::all(effective.as_str()).ok()?;
-    fallback_builder = fallback_builder.proxy(proxy);
-  }
-  let fallback_client = fallback_builder.build().ok()?;
-  if let Ok(resp) = fallback_client.get("https://api.ipify.org?format=json").send().await {
-    if resp.status().is_success() {
-      if let Ok(val) = resp.json::<serde_json::Value>().await {
-        if let Some(ip) = val.get("ip").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()) {
-          return Some((ip.to_string(), None));
+  {
+    let c = client.clone();
+    set.spawn(async move {
+      let resp = c.get("https://1.1.1.1/cdn-cgi/trace").send().await.ok()?;
+      if !resp.status().is_success() {
+        return None;
+      }
+      let body = resp.text().await.ok()?;
+      let mut ip: Option<String> = None;
+      let mut loc: Option<String> = None;
+      for line in body.lines() {
+        if let Some(v) = line.strip_prefix("ip=") {
+          ip = parse_valid_exit_ip(v);
+        } else if let Some(v) = line.strip_prefix("loc=") {
+          let trimmed = v.trim();
+          if !trimmed.is_empty() && !trimmed.eq_ignore_ascii_case("XX") {
+            loc = Some(trimmed.to_string());
+          }
         }
+      }
+      ip.map(|addr| (addr, loc))
+    });
+  }
+
+  {
+    let c = client.clone();
+    set.spawn(async move {
+      let resp = c.get("https://api.ipify.org?format=json").send().await.ok()?;
+      if !resp.status().is_success() {
+        return None;
+      }
+      let val = resp.json::<serde_json::Value>().await.ok()?;
+      let ip = parse_valid_exit_ip(val.get("ip")?.as_str()?)?;
+      Some((ip, None))
+    });
+  }
+
+  let mut fallback_ip: Option<(String, Option<String>)> = None;
+  let mut grace_deadline: Option<tokio::time::Instant> = None;
+
+  while !set.is_empty() {
+    let next_res = if let Some(deadline) = grace_deadline {
+      match tokio::time::timeout_at(deadline, set.join_next()).await {
+        Ok(item) => item,
+        Err(_) => break,
+      }
+    } else {
+      set.join_next().await
+    };
+    let Some(joined) = next_res else {
+      break;
+    };
+    if let Ok(Some((ip, loc))) = joined {
+      if loc.is_some() {
+        set.abort_all();
+        return Some((ip, loc));
+      }
+      if fallback_ip.is_none() {
+        fallback_ip = Some((ip, None));
+        grace_deadline = Some(tokio::time::Instant::now() + std::time::Duration::from_millis(800));
       }
     }
   }
-  None
+  set.abort_all();
+  if fallback_ip.is_some() {
+    return fallback_ip;
+  }
+
+  let resp = client
+    .get("http://ip-api.com/json/?fields=status,query,countryCode,city")
+    .send()
+    .await
+    .ok()?;
+  if !resp.status().is_success() {
+    return None;
+  }
+  let val = resp.json::<serde_json::Value>().await.ok()?;
+  if val.get("status").and_then(|v| v.as_str()) != Some("success") {
+    return None;
+  }
+  let ip = parse_valid_exit_ip(val.get("query")?.as_str()?)?;
+  let country = val.get("countryCode").and_then(|v| v.as_str()).unwrap_or("");
+  let city = val.get("city").and_then(|v| v.as_str()).unwrap_or("");
+  Some((ip, format_exit_location(country, city)))
 }
 
 #[cfg(windows)]
@@ -6560,6 +7383,6 @@ Set-Cookie: hostonly=2; Expires=Wed, 15-Nov-23 00:13:20 GMT; Path=/";
   fn proxy_latency_probe_urls_start_with_http_generate_204() {
     assert_eq!(PROXY_LATENCY_PROBE_URLS[0], "http://www.gstatic.com/generate_204");
     assert_eq!(PROXY_LATENCY_PROBE_URLS[1], "http://cp.cloudflare.com/generate_204");
-    assert_eq!(PROXY_LATENCY_PROBE_URLS[2], "https://cp.cloudflare.com/generate_204");
+    assert_eq!(PROXY_LATENCY_PROBE_URLS[2], "http://connectivitycheck.gstatic.com/generate_204");
   }
 }
