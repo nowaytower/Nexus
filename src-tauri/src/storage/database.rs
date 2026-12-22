@@ -5,10 +5,11 @@ use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-const SCHEMA: i64 = 2;
+const SCHEMA: i64 = 3;
 const TABLES: &[&str] = &[
   "state", "accounts", "groups", "group_members", "conversations", "topics", "proxy_pools",
   "proxy_nodes", "external_agents", "custom_providers", "prompt_templates", "notes",
+  "bots", "bot_items", "automations", "automation_runs",
 ];
 const GROUP_WINDOW: usize = 120;
 const DIRECT_WINDOW: usize = 80;
@@ -80,6 +81,18 @@ fn create_schema(connection: &Connection) -> DbResult<()> {
   )?;
   create_message_media_index(connection)?;
   connection.pragma_update(None, "user_version", SCHEMA)?;
+  Ok(())
+}
+
+fn create_aux_schema(connection: &Connection) -> DbResult<()> {
+  for table in ["bots", "bot_items", "automations", "automation_runs"] {
+    connection.execute_batch(&format!(
+      "CREATE TABLE IF NOT EXISTS {table} (
+        owner TEXT NOT NULL, id TEXT NOT NULL, position INTEGER NOT NULL,
+        payload TEXT NOT NULL, PRIMARY KEY(owner, id)
+      ) WITHOUT ROWID;"
+    ))?;
+  }
   Ok(())
 }
 
@@ -271,6 +284,10 @@ impl Writer<'_> {
     self.collection("custom_providers", "", &store.custom_providers, |provider| provider.id.clone())?;
     self.collection("prompt_templates", "", &store.prompt_templates, |template| template.id.clone())?;
     self.collection("notes", "", &store.notes, |note| note.id.clone())?;
+    self.collection("bots", "", &store.bots, |bot| bot.id.clone())?;
+    self.collection("bot_items", "", &store.bot_items, |item| item.id.clone())?;
+    self.collection("automations", "", &store.automations, |automation| automation.id.clone())?;
+    self.collection("automation_runs", "", &store.automation_runs, |run| run.id.clone())?;
     for (position, pool) in store.proxy_pools.iter().enumerate() {
       let mut head = pool.clone();
       head.subscription_nodes.clear();
@@ -422,6 +439,10 @@ impl Reader<'_> {
       custom_providers: reader.collection("custom_providers", "")?,
       prompt_templates: reader.collection("prompt_templates", "")?,
       notes: reader.collection("notes", "")?,
+      bots: reader.collection("bots", "")?,
+      bot_items: reader.collection("bot_items", "")?,
+      automations: reader.collection("automations", "")?,
+      automation_runs: reader.collection("automation_runs", "")?,
       cloud_account,
     };
     for pool in &mut store.proxy_pools {
@@ -577,6 +598,12 @@ impl Database {
       1 => {
         create_message_media_index(&transaction)?;
         rebuild_message_media_index(&transaction)?;
+        create_aux_schema(&transaction)?;
+        transaction.pragma_update(None, "user_version", SCHEMA)?;
+        Reader::load(&transaction, false)?
+      }
+      2 => {
+        create_aux_schema(&transaction)?;
         transaction.pragma_update(None, "user_version", SCHEMA)?;
         Reader::load(&transaction, false)?
       }
