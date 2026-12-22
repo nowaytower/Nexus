@@ -2188,6 +2188,7 @@ mod tests {
       proxy_session_nonce: Some("secret-nonce".to_string()),
       timezone: None,
       avatar_url: None,
+      avatar_source_url: None,
       quota_text: Some("80%".to_string()),
       quota_percent: Some(20),
       quota_detail: None,

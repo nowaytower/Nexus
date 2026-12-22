@@ -40,6 +40,33 @@ class AvatarLruCache {
 
 const cutoutAvatarCache = new AvatarLruCache(128);
 const cutoutAvatarPending = new Set<string>();
+
+function cutoutStorageKey(rawUrl: string): string {
+  let hash = 2166136261;
+  for (let i = 0; i < rawUrl.length; i++) {
+    hash ^= rawUrl.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `maam:muse-cutout:v1:${(hash >>> 0).toString(36)}:${rawUrl.length}`;
+}
+
+function readPersistedCutout(rawUrl: string): string | undefined {
+  try {
+    const value = localStorage.getItem(cutoutStorageKey(rawUrl));
+    if (value && value.startsWith("data:image/")) return value;
+  } catch {
+    // localStorage 不可用时只用内存缓存
+  }
+  return undefined;
+}
+
+function persistCutout(rawUrl: string, value: string): void {
+  try {
+    localStorage.setItem(cutoutStorageKey(rawUrl), value);
+  } catch {
+    // 配额不足或禁用存储时忽略，内存缓存仍然有效
+  }
+}
 const avatarCutoutQueue: Array<() => void> = [];
 let avatarCutoutPumpScheduled = false;
 
@@ -241,6 +268,7 @@ function processMuseCutoutAvatarAsync(rawUrl: string): void {
         }
         cutoutAvatarCache.set(rawUrl, outUrl);
         if (outUrl !== rawUrl) {
+          persistCutout(rawUrl, outUrl);
           // Patch only existing avatar nodes that still show this source. A full
           // list rerender is not needed when a background cutout finishes.
           const attribute = rawUrl
@@ -280,8 +308,12 @@ export function resolveAccountAvatarUrl(
       acc.avatarUrl.startsWith("data:image/") &&
       !isApngDataUrl(acc.avatarUrl)
     ) {
-      const cached = cutoutAvatarCache.get(acc.avatarUrl);
-      if (cached) return cached;
+      const cached =
+        cutoutAvatarCache.get(acc.avatarUrl) ?? readPersistedCutout(acc.avatarUrl);
+      if (cached) {
+        cutoutAvatarCache.set(acc.avatarUrl, cached);
+        return cached;
+      }
       processMuseCutoutAvatarAsync(acc.avatarUrl);
     }
     return acc.avatarUrl;

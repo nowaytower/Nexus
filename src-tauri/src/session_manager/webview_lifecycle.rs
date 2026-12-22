@@ -5399,11 +5399,18 @@ impl SessionManager {
       } else if (clean_av.starts_with("https://") || clean_av.starts_with("http://"))
         && clean_av.len() < 2048
       {
+        // 远端头像按来源 URL 做缓存：来源没变时保留本地 data URL，不重复联网；
+        // 来源变化（换了头像）才更新来源并交给后台下载成本地缓存。
+        let source_same = target.avatar_source_url.as_deref() == Some(clean_av);
         let has_cached_data = target
           .avatar_url
           .as_deref()
           .is_some_and(|cur| cur.starts_with("data:image/"));
-        if !has_cached_data && target.avatar_url.as_deref() != Some(clean_av) {
+        if !source_same {
+          target.avatar_source_url = Some(clean_av.to_string());
+          target.avatar_url = Some(clean_av.to_string());
+          changed = true;
+        } else if !has_cached_data && target.avatar_url.as_deref() != Some(clean_av) {
           target.avatar_url = Some(clean_av.to_string());
           changed = true;
         }
@@ -5685,6 +5692,7 @@ impl SessionManager {
       }
       self.emit_snapshot(app, &snap);
       self.check_and_alert_account_health(app, &key).await;
+      self.schedule_avatar_cache_for_key(app.clone(), key.clone());
     }
 
     (became_authenticated, needs_cookie_check)

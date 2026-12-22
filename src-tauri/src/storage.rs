@@ -1102,6 +1102,8 @@ pub struct AccountRecord {
   pub timezone: Option<String>,
   #[serde(default)]
   pub avatar_url: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub avatar_source_url: Option<String>,
   #[serde(default)]
   pub quota_text: Option<String>,
   #[serde(default)]
@@ -2200,6 +2202,12 @@ fn migrate_from_value(root: impl std::borrow::Borrow<Value>) -> Result<(Accounts
         .and_then(|v| v.as_str())
         .map(|s| s.to_string())
         .filter(|s| !s.is_empty());
+      let avatar_source_url = item_obj
+        .get("avatarSourceUrl")
+        .or_else(|| item_obj.get("avatar_source_url"))
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
       let auth_state = item_obj
         .get("authState")
         .or_else(|| item_obj.get("auth_state"))
@@ -2319,6 +2327,7 @@ fn migrate_from_value(root: impl std::borrow::Borrow<Value>) -> Result<(Accounts
         proxy_session_nonce,
         timezone,
         avatar_url,
+        avatar_source_url,
         quota_text,
         quota_percent,
         quota_detail,

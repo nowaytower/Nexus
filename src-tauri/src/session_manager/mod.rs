@@ -82,6 +82,7 @@ pub(super) struct CloudAutoPushState {
   fatal_passphrase: Option<String>,
 }
 
+mod avatar_cache;
 mod bots;
 mod webview_scripts;
 use webview_scripts::*;
@@ -3375,6 +3376,7 @@ impl SessionManager {
       }
     });
     self.start_automation_scheduler(app.clone());
+    self.schedule_pending_avatar_cache(app.clone());
   }
 
   async fn retry_pending_cleanups(&self, app: &AppHandle) {

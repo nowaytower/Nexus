@@ -2502,6 +2502,7 @@ mod tests {
         proxy_session_nonce: None,
         timezone: Some("America/New_York".to_string()),
         avatar_url: None,
+        avatar_source_url: None,
         quota_text: None,
         quota_percent: None,
         quota_detail: None,
