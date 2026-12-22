@@ -2812,6 +2812,7 @@ impl SessionManager {
           last_used_ms: now_ms(),
           alive_flag: Arc::clone(&alive_flag),
           suspended: Arc::new(AtomicBool::new(false)),
+          reloading: Arc::new(AtomicBool::new(false)),
         },
       );
       let max_warm = Self::effective_max_warm_views(&locked.store.settings);
@@ -3301,6 +3302,7 @@ impl SessionManager {
           last_used_ms: now_ms(),
           alive_flag: Arc::clone(&alive_flag),
           suspended: Arc::new(AtomicBool::new(false)),
+          reloading: Arc::new(AtomicBool::new(false)),
         },
       );
       ready_rx

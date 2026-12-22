@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-resolve-bot-item"
+description = "Enables the resolve_bot_item command without any pre-configured scope."
+commands.allow = ["resolve_bot_item"]
+
+[[permission]]
+identifier = "deny-resolve-bot-item"
+description = "Denies the resolve_bot_item command without any pre-configured scope."
+commands.deny = ["resolve_bot_item"]

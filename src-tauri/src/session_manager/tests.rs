@@ -1177,6 +1177,7 @@
         last_used_ms: 1,
         alive_flag: Arc::new(AtomicBool::new(true)),
         suspended: Arc::new(AtomicBool::new(false)),
+        reloading: Arc::new(AtomicBool::new(false)),
       },
     );
     #[cfg(not(desktop))]
@@ -1320,6 +1321,7 @@
         last_used_ms: 1,
         alive_flag: Arc::new(AtomicBool::new(true)),
         suspended: Arc::new(AtomicBool::new(false)),
+        reloading: Arc::new(AtomicBool::new(false)),
       },
     );
     #[cfg(not(desktop))]
@@ -1532,6 +1534,7 @@
         last_used_ms: 1,
         alive_flag: Arc::new(AtomicBool::new(true)),
         suspended: Arc::new(AtomicBool::new(false)),
+        reloading: Arc::new(AtomicBool::new(false)),
       },
     );
     #[cfg(not(desktop))]

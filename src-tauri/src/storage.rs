@@ -235,6 +235,8 @@ pub const DEFAULT_IDLE_RECLAIM_MINS: u16 = 30;
 #[cfg(not(windows))]
 pub const DEFAULT_IDLE_RECLAIM_MINS: u16 = 30;
 pub const MAX_IDLE_RECLAIM_MINS: u16 = 180;
+pub const DEFAULT_BACKGROUND_SUSPEND_SECS: u16 = 45;
+pub const MAX_BACKGROUND_SUSPEND_SECS: u16 = 3600;
 
 pub fn normalize_max_warm_desktop_views(raw: u8) -> u8 {
   raw.clamp(MIN_WARM_DESKTOP_VIEWS, MAX_WARM_DESKTOP_VIEWS_LIMIT)
@@ -244,12 +246,20 @@ pub fn normalize_idle_reclaim_mins(raw: u16) -> u16 {
   raw.min(MAX_IDLE_RECLAIM_MINS)
 }
 
+pub fn normalize_background_suspend_secs(raw: u16) -> u16 {
+  raw.min(MAX_BACKGROUND_SUSPEND_SECS)
+}
+
 fn default_max_warm_desktop_views() -> u8 {
   DEFAULT_WARM_DESKTOP_VIEWS
 }
 
 fn default_idle_reclaim_mins() -> u16 {
   DEFAULT_IDLE_RECLAIM_MINS
+}
+
+fn default_background_suspend_secs() -> u16 {
+  DEFAULT_BACKGROUND_SUSPEND_SECS
 }
 
 pub fn normalize_ui_zoom_percent(raw: u16) -> u16 {
@@ -391,6 +401,123 @@ pub struct ImChannelConfig {
   pub qq_client_secret: String,
   #[serde(default)]
   pub qq_sandbox: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BotProfile {
+  #[serde(default)]
+  pub id: String,
+  #[serde(default)]
+  pub name: String,
+  #[serde(default)]
+  pub enabled: bool,
+  #[serde(default)]
+  pub soul_md: String,
+  #[serde(default)]
+  pub memory_md: String,
+  #[serde(default)]
+  pub target_kind: ImChannelTargetKind,
+  #[serde(default)]
+  pub target_group_id: Option<String>,
+  #[serde(default)]
+  pub target_account: Option<AccountKey>,
+  #[serde(default)]
+  pub account_pool: Vec<AccountKey>,
+  #[serde(default)]
+  pub routing_policy: String,
+  #[serde(default)]
+  pub permission_mode: String,
+  #[serde(default)]
+  pub created_at_ms: u64,
+  #[serde(default)]
+  pub updated_at_ms: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BotItem {
+  #[serde(default)]
+  pub id: String,
+  #[serde(default)]
+  pub bot_id: String,
+  #[serde(default)]
+  pub title: String,
+  #[serde(default)]
+  pub detail: String,
+  #[serde(default)]
+  pub status: String,
+  #[serde(default)]
+  pub source: String,
+  #[serde(default)]
+  pub requested_by: String,
+  #[serde(default)]
+  pub source_ref: Option<String>,
+  #[serde(default)]
+  pub resolution: Option<String>,
+  #[serde(default)]
+  pub created_at_ms: u64,
+  #[serde(default)]
+  pub updated_at_ms: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct AutomationStep {
+  #[serde(default)]
+  pub bot_id: String,
+  #[serde(default)]
+  pub prompt: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BotAutomation {
+  #[serde(default)]
+  pub id: String,
+  #[serde(default)]
+  pub name: String,
+  #[serde(default)]
+  pub enabled: bool,
+  #[serde(default)]
+  pub bot_id: String,
+  #[serde(default)]
+  pub prompt: String,
+  #[serde(default)]
+  pub steps: Vec<AutomationStep>,
+  #[serde(default)]
+  pub trigger_kind: String,
+  #[serde(default)]
+  pub interval_minutes: u32,
+  #[serde(default)]
+  pub last_run_at_ms: u64,
+  #[serde(default)]
+  pub next_run_at_ms: u64,
+  #[serde(default)]
+  pub created_at_ms: u64,
+  #[serde(default)]
+  pub updated_at_ms: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutomationRun {
+  #[serde(default)]
+  pub id: String,
+  #[serde(default)]
+  pub automation_id: String,
+  #[serde(default)]
+  pub status: String,
+  #[serde(default)]
+  pub error: Option<String>,
+  #[serde(default)]
+  pub result_preview: String,
+  #[serde(default)]
+  pub requested_by: String,
+  #[serde(default)]
+  pub started_at_ms: u64,
+  #[serde(default)]
+  pub finished_at_ms: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -761,6 +888,8 @@ pub struct AppSettings {
   pub max_warm_desktop_views: u8,
   #[serde(default = "default_idle_reclaim_mins")]
   pub idle_reclaim_mins: u16,
+  #[serde(default = "default_background_suspend_secs")]
+  pub background_suspend_secs: u16,
   #[serde(default = "default_silent_sync_interval_mins")]
   pub silent_sync_interval_mins: u16,
   #[serde(default = "default_true")]
@@ -821,6 +950,7 @@ impl Default for AppSettings {
       isolate_same_proxy_keep_alive: false,
       max_warm_desktop_views: default_max_warm_desktop_views(),
       idle_reclaim_mins: default_idle_reclaim_mins(),
+      background_suspend_secs: default_background_suspend_secs(),
       silent_sync_interval_mins: default_silent_sync_interval_mins(),
       enable_protocol_transport: true,
       reply_notification_enabled: true,
@@ -1751,6 +1881,14 @@ pub struct AccountsStoreFile {
   pub cloud_account: CloudAccountSession,
   #[serde(default)]
   pub settings: AppSettings,
+  #[serde(default)]
+  pub bots: Vec<BotProfile>,
+  #[serde(default)]
+  pub bot_items: Vec<BotItem>,
+  #[serde(default)]
+  pub automations: Vec<BotAutomation>,
+  #[serde(default)]
+  pub automation_runs: Vec<AutomationRun>,
 }
 
 impl Default for AccountsStoreFile {
@@ -1769,6 +1907,10 @@ impl Default for AccountsStoreFile {
       notes: Vec::new(),
       cloud_account: CloudAccountSession::default(),
       settings: AppSettings::default(),
+      bots: Vec::new(),
+      bot_items: Vec::new(),
+      automations: Vec::new(),
+      automation_runs: Vec::new(),
     }
   }
 }
@@ -2278,6 +2420,14 @@ fn migrate_from_value(root: impl std::borrow::Borrow<Value>) -> Result<(Accounts
       .and_then(|v| v.as_u64())
     {
       settings.idle_reclaim_mins = normalize_idle_reclaim_mins(reclaim_mins.min(u16::MAX as u64) as u16);
+    }
+    if let Some(suspend_secs) = settings_obj
+      .get("backgroundSuspendSecs")
+      .or_else(|| settings_obj.get("background_suspend_secs"))
+      .and_then(|v| v.as_u64())
+    {
+      settings.background_suspend_secs =
+        normalize_background_suspend_secs(suspend_secs.min(u16::MAX as u64) as u16);
     }
     // 旧版 Windows 默认（保活 4 个 / 10 分钟回收）在多账号切换时会频繁冷加载白屏与频闪，
     // 0.9.29 起默认调回 12 个 / 30 分钟；仍沿用旧默认值的配置随升级一起调整。
@@ -3489,6 +3639,27 @@ fn migrate_from_value(root: impl std::borrow::Borrow<Value>) -> Result<(Accounts
     notes.truncate(500);
   }
 
+  let bots: Vec<BotProfile> = root
+    .get("bots")
+    .or_else(|| root.get("botProfiles"))
+    .or_else(|| root.get("bot_profiles"))
+    .and_then(|v| serde_json::from_value::<Vec<BotProfile>>(v.clone()).ok())
+    .unwrap_or_default();
+  let bot_items: Vec<BotItem> = root
+    .get("botItems")
+    .or_else(|| root.get("bot_items"))
+    .and_then(|v| serde_json::from_value::<Vec<BotItem>>(v.clone()).ok())
+    .unwrap_or_default();
+  let automations: Vec<BotAutomation> = root
+    .get("automations")
+    .and_then(|v| serde_json::from_value::<Vec<BotAutomation>>(v.clone()).ok())
+    .unwrap_or_default();
+  let automation_runs: Vec<AutomationRun> = root
+    .get("automationRuns")
+    .or_else(|| root.get("automation_runs"))
+    .and_then(|v| serde_json::from_value::<Vec<AutomationRun>>(v.clone()).ok())
+    .unwrap_or_default();
+
   Ok((
     AccountsStoreFile {
       version: STORE_VERSION,
@@ -3504,6 +3675,10 @@ fn migrate_from_value(root: impl std::borrow::Borrow<Value>) -> Result<(Accounts
       notes,
       cloud_account: CloudAccountSession::default(),
       settings,
+      bots,
+      bot_items,
+      automations,
+      automation_runs,
     },
     dirty,
   ))

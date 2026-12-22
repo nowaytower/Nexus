@@ -98,6 +98,9 @@ import {
 import type {
   AccountKey,
   AccountRecord,
+  BotProfile,
+  BotItem,
+  BotAutomation,
   AiReplyNotificationPayload,
   AppearanceConfig,
   AppearanceDensity,
@@ -429,7 +432,7 @@ async function refreshProxyHealth(providerId: ProviderId): Promise<void> {
 
 const ICON_PROXY_STATUS = `<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="6"/><path d="M2.3 8h11.4"/><path d="M8 2a8.6 8.6 0 0 1 2.4 6A8.6 8.6 0 0 1 8 14a8.6 8.6 0 0 1-2.4-6A8.6 8.6 0 0 1 8 2z"/></svg>`;
 
-type SettingsTab = "general" | "appearance" | "automation" | "notifications" | "integrations" | "network";
+type SettingsTab = "general" | "appearance" | "automation" | "bots" | "notifications" | "integrations" | "network";
 
 type ModalMode =
   | { kind: "none" }
@@ -601,6 +604,10 @@ type ModalMode =
       isolateSameProxyKeepAlive: boolean;
       maxWarmDesktopViews: number;
       idleReclaimMins: number;
+      backgroundSuspendSecs: number;
+      botsMessage?: string | null;
+      botDraft?: BotProfile | null;
+      automationDraft?: BotAutomation | null;
       silentSyncIntervalMins: number;
       enableProtocolTransport: boolean;
       uiZoomPercent: number;
@@ -8800,6 +8807,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
       general: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>`,
       appearance: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".75" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".75" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".75" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".75" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.5-.75 1.5-1.5 0-.39-.15-.74-.39-1.01-.23-.26-.38-.61-.38-.99 0-.83.67-1.5 1.5-1.5H16c3.31 0 6-2.69 6-6 0-4.96-4.49-9-10-9z"/></svg>`,
       automation: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></svg>`,
+      bots: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="7" width="16" height="13" rx="3"/><path d="M12 7V3M8 12h.01M16 12h.01M8 16h8"/></svg>`,
       notifications: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>`,
       integrations: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v5M7 7h10l1 5a6 6 0 0 1-12 0l1-5z"/><path d="M12 18v4"/></svg>`,
       network: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8"/><path d="M12 3a14.5 14.5 0 0 0 0 18 14.5 14.5 0 0 0 0-18z"/></svg>`,
@@ -8808,6 +8816,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
       { id: "general", label: t("常规") },
       { id: "appearance", label: t("外观") },
       { id: "automation", label: t("智能与保活") },
+      { id: "bots" as const, label: t("Bot 与自动化") },
       { id: "notifications", label: t("消息提醒") },
       ...(!isMobile ? [{ id: "integrations" as const, label: t("扩展与通道") }] : []),
       { id: "network" as const, label: t("网络与诊断") },
@@ -9092,6 +9101,20 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
             .join("")}
         </div>
         <div class="modal-hint">${tHtml("超过此时长未使用的后台网页将自动释放（最低保留一半热槽位，切入群聊不再清空）；设为 0 表示不自动回收。")}</div>
+      </div>
+      <div class="setting-field">
+        <div class="setting-field-head">
+          <label class="modal-desc" for="modal-background-suspend-input">${tHtml("后台挂起空闲（秒）")}</label>
+        </div>
+        <input id="modal-background-suspend-input" class="modal-input" type="number" min="0" max="3600" step="1" value="${escapeHtml(String(modal.backgroundSuspendSecs))}" ${saving ? "disabled" : ""} />
+        <div class="preset-chips">
+          <button class="preset-chip" data-background-suspend-preset="0" type="button" ${saving ? "disabled" : ""}>${tHtml("不挂起")}</button>
+          <button class="preset-chip" data-background-suspend-preset="30" type="button" ${saving ? "disabled" : ""}>${tHtml("30 秒")}</button>
+          <button class="preset-chip" data-background-suspend-preset="45" type="button" ${saving ? "disabled" : ""}>${tHtml("45 秒")}</button>
+          <button class="preset-chip" data-background-suspend-preset="120" type="button" ${saving ? "disabled" : ""}>${tHtml("120 秒")}</button>
+          <button class="preset-chip" data-background-suspend-preset="300" type="button" ${saving ? "disabled" : ""}>${tHtml("300 秒")}</button>
+        </div>
+        <div class="modal-hint">${tHtml("非活跃后台网页空闲超过此时长会隐藏并挂起（冻结页面省内存，唤醒较快；部分 SPA 网页如 Muse 会在唤醒时重新加载）；0 表示不挂起。它与上面的“后台空闲自动回收（分钟）”不同：回收会关闭网页，下次打开需重新加载。")}</div>
       </div>
       ${
         mhAccounts.length > 0
@@ -9419,11 +9442,368 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
       <div class="modal-hint">${tHtml("本页外观与低内存选项即时生效并自动保存在本地；其余分页设置请点击右下角「保存」。")}</div>
     `;
 
+    const botsList = state.bots ?? [];
+    const botItemsList = state.botItems ?? [];
+    const automationList = state.automations ?? [];
+    const automationRunList = state.automationRuns ?? [];
+    const botAccountOptions = state.accounts.map((acc) => {
+      const prov = state.providers.find((p) => p.id === acc.providerId);
+      return {
+        key: `${acc.providerId}::${acc.uuid}`,
+        label: `${prov ? localizeProviderShortName(prov) : acc.providerId} · ${localizeAccountAlias(acc.alias)}`,
+      };
+    });
+    const botAccountLabel = (key: AccountKey): string => {
+      const k = `${key.providerId}::${key.uuid}`;
+      return botAccountOptions.find((o) => o.key === k)?.label ?? k;
+    };
+    const botTargetLabel = (bot: BotProfile): string => {
+      if (bot.targetKind === "group") {
+        const g = state.groupChats.find((x) => x.id === bot.targetGroupId);
+        return g ? `${t("群聊")}「${g.name}」` : t("未绑定群聊");
+      }
+      if (bot.targetAccount) return `${t("账号")}「${botAccountLabel(bot.targetAccount)}」`;
+      return bot.accountPool.length > 0 ? t("账号池（{0} 个）", bot.accountPool.length) : t("未绑定账号");
+    };
+    const botItemStatusLabel = (status: string): string => {
+      const map: Record<string, string> = {
+        needs_you: t("需要你"),
+        waiting: t("等待中"),
+        in_progress: t("进行中"),
+        done: t("已完成"),
+        closed: t("已关闭"),
+      };
+      return map[status] ?? status;
+    };
+    const botItemMap = new Map<string, BotItem>();
+    for (const item of botItemsList) botItemMap.set(item.id, item);
+    const accountErrorMap = new Map<string, string>();
+    for (const err of state.accountErrors ?? []) {
+      accountErrorMap.set(`${err.providerId}::${err.uuid}`, err.message);
+    }
+    const healthOf = (acc: AccountRecord): { label: string; cls: string } => {
+      const err = accountErrorMap.get(`${acc.providerId}::${acc.uuid}`);
+      if (acc.authState !== "authenticated") return { label: t("登录失效"), cls: "err" };
+      if (err) return { label: t("页面异常"), cls: "err" };
+      if (acc.quotaPercent !== null && acc.quotaPercent !== undefined) {
+        if (acc.quotaPercent <= 0) return { label: t("额度用尽"), cls: "err" };
+        if (acc.quotaPercent <= 10) return { label: t("额度偏低"), cls: "warn" };
+      }
+      return { label: t("可用"), cls: "ok" };
+    };
+    const healthCounts: Record<string, number> = {};
+    for (const acc of state.accounts) {
+      const h = healthOf(acc);
+      healthCounts[h.label] = (healthCounts[h.label] ?? 0) + 1;
+    }
+    const botDraft = modal.botDraft ?? null;
+    const automationDraft = modal.automationDraft ?? null;
+    const botCardsHtml = botsList.length
+      ? botsList
+          .map((bot) => {
+            const statusPill = bot.enabled ? "ok" : "";
+            return `
+              <div class="im-channel-item">
+                <div class="im-channel-item-head">
+                  <div class="im-channel-item-meta">
+                    <strong>${escapeHtml(bot.name)}</strong>
+                    <span class="shortcut-status-pill">${escapeHtml(botTargetLabel(bot))}</span>
+                    <span class="shortcut-status-pill ${statusPill}">${bot.enabled ? t("启用") : t("停用")}</span>
+                  </div>
+                  <div class="bridge-actions-row">
+                    <button class="btn mini-test-btn" data-bot-edit="${escapeHtml(bot.id)}" type="button">${tHtml("编辑")}</button>
+                    <button class="btn mini-test-btn danger" data-bot-del="${escapeHtml(bot.id)}" type="button">${tHtml("删除")}</button>
+                  </div>
+                </div>
+                <div class="im-channel-item-meta">
+                  <span>${tHtml("路由：{0}", bot.routingPolicy || "quota")}</span>
+                  <span>·</span>
+                  <span>${tHtml("审批：{0}", bot.permissionMode || "ask")}</span>
+                  <span>·</span>
+                  <span>${tHtml("记忆 {0} 字", bot.memoryMd.length)}</span>
+                </div>
+                <div class="bridge-actions-row">
+                  <input class="modal-input" style="flex:1" data-bot-send-input="${escapeHtml(bot.id)}" type="text" placeholder="${escapeHtml(t("给这个 Bot 发一条消息..."))}" />
+                  <button class="btn mini-test-btn primary" data-bot-send="${escapeHtml(bot.id)}" type="button">${tHtml("发送")}</button>
+                </div>
+              </div>
+            `;
+          })
+          .join("")
+      : `<div class="modal-hint">${tHtml("还没有 Bot。点击右上角新建，给它起名字、写人设/记忆，并绑定群聊或账号池。")}</div>`;
+
+    const botEditorHtml = botDraft
+      ? `
+        <div class="im-channel-editor">
+          <div class="setting-field-head">
+            <strong>${botDraft.id ? t("编辑 Bot") : t("新建 Bot")}</strong>
+            <button id="modal-bot-cancel-btn" class="btn mini-test-btn" type="button" ${saving ? "disabled" : ""}>${tHtml("收起")}</button>
+          </div>
+          <div class="bridge-grid">
+            <div>
+              <label class="bridge-sub-label">${tHtml("名称")}</label>
+              <input class="modal-input" data-bot-field="name" type="text" value="${escapeHtml(botDraft.name)}" ${saving ? "disabled" : ""} />
+            </div>
+            <div>
+              <label class="bridge-sub-label">${tHtml("目标类型")}</label>
+              <select class="modal-input" data-bot-field="targetKind" ${saving ? "disabled" : ""}>
+                <option value="group" ${botDraft.targetKind === "group" ? "selected" : ""}>${tHtml("群聊")}</option>
+                <option value="direct" ${botDraft.targetKind === "direct" ? "selected" : ""}>${tHtml("单聊账号")}</option>
+              </select>
+            </div>
+          </div>
+          <div class="bridge-grid">
+            <div>
+              <label class="bridge-sub-label">${tHtml("目标群聊")}</label>
+              <select class="modal-input" data-bot-field="targetGroupId" ${saving ? "disabled" : ""}>
+                <option value="">${tHtml("未选择")}</option>
+                ${state.groupChats
+                  .map(
+                    (g) =>
+                      `<option value="${escapeHtml(g.id)}" ${botDraft.targetGroupId === g.id ? "selected" : ""}>${escapeHtml(g.name)}</option>`
+                  )
+                  .join("")}
+              </select>
+            </div>
+            <div>
+              <label class="bridge-sub-label">${tHtml("目标单聊账号")}</label>
+              <select class="modal-input" data-bot-field="targetAccount" ${saving ? "disabled" : ""}>
+                <option value="">${tHtml("不使用固定账号（用账号池）")}</option>
+                ${botAccountOptions
+                  .map((o) => {
+                    const selectedKey = botDraft.targetAccount
+                      ? `${botDraft.targetAccount.providerId}::${botDraft.targetAccount.uuid}`
+                      : "";
+                    return `<option value="${escapeHtml(o.key)}" ${selectedKey === o.key ? "selected" : ""}>${escapeHtml(o.label)}</option>`;
+                  })
+                  .join("")}
+              </select>
+            </div>
+          </div>
+          <div>
+            <label class="bridge-sub-label">${tHtml("账号池（可多选，单聊模式下按剩余额度选号）")}</label>
+            <select class="modal-input" data-bot-field="accountPool" multiple size="4" ${saving ? "disabled" : ""}>
+              ${botAccountOptions
+                .map((o) => {
+                  const selected = botDraft.accountPool.some(
+                    (k: AccountKey) => `${k.providerId}::${k.uuid}` === o.key
+                  );
+                  return `<option value="${escapeHtml(o.key)}" ${selected ? "selected" : ""}>${escapeHtml(o.label)}</option>`;
+                })
+                .join("")}
+            </select>
+          </div>
+          <div>
+            <label class="bridge-sub-label">${tHtml("人设（soul）")}</label>
+            <textarea class="modal-input" data-bot-field="soulMd" rows="3" ${saving ? "disabled" : ""}>${escapeHtml(botDraft.soulMd)}</textarea>
+          </div>
+          <div>
+            <label class="bridge-sub-label">${tHtml("长期记忆（memory）")}</label>
+            <textarea class="modal-input" data-bot-field="memoryMd" rows="4" ${saving ? "disabled" : ""}>${escapeHtml(botDraft.memoryMd)}</textarea>
+          </div>
+          <div class="bridge-grid">
+            <div>
+              <label class="bridge-sub-label">${tHtml("选号策略")}</label>
+              <select class="modal-input" data-bot-field="routingPolicy" ${saving ? "disabled" : ""}>
+                <option value="quota" ${botDraft.routingPolicy !== "manual" ? "selected" : ""}>${tHtml("剩余额度优先")}</option>
+                <option value="manual" ${botDraft.routingPolicy === "manual" ? "selected" : ""}>${tHtml("按账号池顺序")}</option>
+              </select>
+            </div>
+            <div>
+              <label class="bridge-sub-label">${tHtml("审批模式")}</label>
+              <select class="modal-input" data-bot-field="permissionMode" ${saving ? "disabled" : ""}>
+                <option value="ask" ${botDraft.permissionMode !== "auto" && botDraft.permissionMode !== "full" ? "selected" : ""}>${tHtml("需要审批")}</option>
+                <option value="auto" ${botDraft.permissionMode === "auto" ? "selected" : ""}>${tHtml("自动审批")}</option>
+                <option value="full" ${botDraft.permissionMode === "full" ? "selected" : ""}>${tHtml("完全自动")}</option>
+              </select>
+            </div>
+          </div>
+          <div class="bridge-actions-row">
+            <button id="modal-bot-save-btn" class="btn mini-test-btn primary" type="button" ${saving ? "disabled" : ""}>${tHtml("保存 Bot")}</button>
+          </div>
+        </div>
+      `
+      : "";
+
+    const openBotItems = botItemsList.filter((it) => it.status === "needs_you" || it.status === "waiting");
+    const botItemsHtml = openBotItems.length
+      ? openBotItems
+          .map((item) => {
+            const botName = botsList.find((b) => b.id === item.botId)?.name ?? item.botId;
+            return `
+              <div class="im-channel-item">
+                <div class="im-channel-item-head">
+                  <div class="im-channel-item-meta">
+                    <strong>${escapeHtml(item.title)}</strong>
+                    <span class="shortcut-status-pill">${escapeHtml(botName)}</span>
+                    <span class="shortcut-status-pill">${escapeHtml(botItemStatusLabel(item.status))}</span>
+                  </div>
+                  <div class="bridge-actions-row">
+                    <button class="btn mini-test-btn primary" data-bot-item-status="done" data-bot-item-id="${escapeHtml(item.id)}" type="button">${tHtml("完成")}</button>
+                    <button class="btn mini-test-btn" data-bot-item-status="closed" data-bot-item-id="${escapeHtml(item.id)}" type="button">${tHtml("忽略")}</button>
+                  </div>
+                </div>
+                ${item.detail ? `<div class="modal-hint">${escapeHtml(item.detail)}</div>` : ""}
+              </div>
+            `;
+          })
+          .join("")
+      : `<div class="modal-hint">${tHtml("暂无需要你处理的事项。")}</div>`;
+
+    const automationCardsHtml = automationList.length
+      ? automationList
+          .map((a) => {
+            const botName = botsList.find((b) => b.id === a.botId)?.name ?? a.botId ?? t("未指定");
+            const triggerText =
+              a.triggerKind === "interval" ? t("每 {0} 分钟", a.intervalMinutes) : t("手动触发");
+            const lastRun = a.lastRunAtMs ? formatLocalDateTime(a.lastRunAtMs) : t("从未");
+            return `
+              <div class="im-channel-item">
+                <div class="im-channel-item-head">
+                  <div class="im-channel-item-meta">
+                    <strong>${escapeHtml(a.name)}</strong>
+                    <span class="shortcut-status-pill">${escapeHtml(botName)}</span>
+                    <span class="shortcut-status-pill ${a.enabled ? "ok" : ""}">${a.enabled ? t("启用") : t("停用")}</span>
+                  </div>
+                  <div class="bridge-actions-row">
+                    <button class="btn mini-test-btn" data-automation-toggle="${escapeHtml(a.id)}" data-automation-enabled="${a.enabled ? "1" : "0"}" type="button">${a.enabled ? tHtml("停用") : tHtml("启用")}</button>
+                    <button class="btn mini-test-btn" data-automation-run="${escapeHtml(a.id)}" type="button">${tHtml("立即运行")}</button>
+                    <button class="btn mini-test-btn" data-automation-edit="${escapeHtml(a.id)}" type="button">${tHtml("编辑")}</button>
+                    <button class="btn mini-test-btn danger" data-automation-del="${escapeHtml(a.id)}" type="button">${tHtml("删除")}</button>
+                  </div>
+                </div>
+                <div class="im-channel-item-meta">
+                  <span>${escapeHtml(triggerText)}</span>
+                  <span>·</span>
+                  <span>${tHtml("上次：{0}", lastRun)}</span>
+                </div>
+              </div>
+            `;
+          })
+          .join("")
+      : `<div class="modal-hint">${tHtml("还没有自动化。新建一个：选择 Bot、触发方式（手动/每 N 分钟）和要执行的提示词。")}</div>`;
+    const automationBotOptions = botsList
+      .map(
+        (b) =>
+          `<option value="${escapeHtml(b.id)}" ${automationDraft?.botId === b.id ? "selected" : ""}>${escapeHtml(b.name)}</option>`
+      )
+      .join("");
+    const automationEditorHtml = automationDraft
+      ? `
+        <div class="im-channel-editor">
+          <div class="setting-field-head">
+            <strong>${automationDraft.id ? t("编辑自动化") : t("新建自动化")}</strong>
+            <button id="modal-automation-cancel-btn" class="btn mini-test-btn" type="button" ${saving ? "disabled" : ""}>${tHtml("收起")}</button>
+          </div>
+          <div class="bridge-grid">
+            <div>
+              <label class="bridge-sub-label">${tHtml("名称")}</label>
+              <input class="modal-input" data-automation-field="name" type="text" value="${escapeHtml(automationDraft.name)}" ${saving ? "disabled" : ""} />
+            </div>
+            <div>
+              <label class="bridge-sub-label">${tHtml("Bot")}</label>
+              <select class="modal-input" data-automation-field="botId" ${saving ? "disabled" : ""}>
+                <option value="">${tHtml("未选择 Bot")}</option>
+                ${automationBotOptions}
+              </select>
+            </div>
+          </div>
+          <div class="bridge-grid">
+            <div>
+              <label class="bridge-sub-label">${tHtml("触发方式")}</label>
+              <select class="modal-input" data-automation-field="triggerKind" ${saving ? "disabled" : ""}>
+                <option value="manual" ${automationDraft.triggerKind !== "interval" ? "selected" : ""}>${tHtml("手动触发")}</option>
+                <option value="interval" ${automationDraft.triggerKind === "interval" ? "selected" : ""}>${tHtml("定时（每 N 分钟）")}</option>
+              </select>
+            </div>
+            <div>
+              <label class="bridge-sub-label">${tHtml("间隔分钟（定时使用）")}</label>
+              <input class="modal-input" data-automation-field="intervalMinutes" type="number" min="0" max="10080" step="1" value="${escapeHtml(String(automationDraft.intervalMinutes))}" ${saving ? "disabled" : ""} />
+            </div>
+          </div>
+          <div>
+            <label class="bridge-sub-label">${tHtml("执行提示词")}</label>
+            <textarea class="modal-input" data-automation-field="prompt" rows="4" ${saving ? "disabled" : ""}>${escapeHtml(automationDraft.prompt)}</textarea>
+          </div>
+          <label class="setting-row">
+            <span class="setting-label">${tHtml("启用该自动化")}</span>
+            <input class="setting-checkbox" data-automation-field="enabled" type="checkbox" ${automationDraft.enabled ? "checked" : ""} ${saving ? "disabled" : ""} />
+          </label>
+          <div class="bridge-actions-row">
+            <button id="modal-automation-save-btn" class="btn mini-test-btn primary" type="button" ${saving ? "disabled" : ""}>${tHtml("保存自动化")}</button>
+          </div>
+        </div>
+      `
+      : "";
+    const recentAutomationRuns = [...automationRunList]
+      .sort((a, b) => b.startedAtMs - a.startedAtMs)
+      .slice(0, 10);
+    const automationRunsHtml = recentAutomationRuns.length
+      ? recentAutomationRuns
+          .map((r) => {
+            const aName = automationList.find((a) => a.id === r.automationId)?.name ?? r.automationId;
+            return `<div class="modal-hint">${escapeHtml(formatLocalDateTime(r.startedAtMs))} · ${escapeHtml(aName)} · ${escapeHtml(r.status === "success" ? t("成功") : t("失败"))} · ${escapeHtml(r.resultPreview || r.error || "")}</div>`;
+          })
+          .join("")
+      : `<div class="modal-hint">${tHtml("暂无运行记录。")}</div>`;
+    const healthSummaryText = Object.entries(healthCounts)
+      .map(([label, count]) => `${label} ${count}`)
+      .join(" · ");
+    const healthRowsHtml = state.accounts
+      .slice(0, 80)
+      .map((acc) => {
+        const h = healthOf(acc);
+        return `<span class="shortcut-status-pill ${h.cls}">${escapeHtml(localizeAccountAlias(acc.alias))} · ${escapeHtml(h.label)}</span>`;
+      })
+      .join(" ");
+
+    const botsTabHtml = `
+      <div class="setting-field">
+        <div class="setting-field-head">
+          <span class="modal-desc">${tHtml("Bot 档案与账号池")}</span>
+          <button id="modal-bot-new-btn" class="btn mini-test-btn" type="button" ${saving ? "disabled" : ""}>${tHtml("+ 新建 Bot")}</button>
+        </div>
+        <div class="modal-hint">${tHtml("Bot = 人设 + 记忆 + 绑定群聊/账号池。单聊模式会从账号池里优先选择剩余额度最多的可用账号；群聊模式把消息发给绑定的群聊执行。")}</div>
+        ${botCardsHtml}
+        ${botEditorHtml}
+      </div>
+      <div class="setting-field">
+        <div class="setting-field-head">
+          <span class="modal-desc">${tHtml("需要你处理（Needs you）")}</span>
+        </div>
+        ${botItemsHtml}
+      </div>
+      <div class="setting-field">
+        <div class="setting-field-head">
+          <span class="modal-desc">${tHtml("自动化 / 流水线")}</span>
+          <button id="modal-automation-new-btn" class="btn mini-test-btn" type="button" ${saving ? "disabled" : ""}>${tHtml("+ 新建自动化")}</button>
+        </div>
+        <div class="modal-hint">${tHtml("自动化 = 触发条件（手动或每隔 N 分钟）+ 按顺序执行 Bot 步骤；每次运行都会记录结果和错误。当前界面编辑单步，Rust 侧支持多步 steps 扩展。")}</div>
+        ${automationCardsHtml}
+        ${automationEditorHtml}
+        <div class="setting-field-head" style="margin-top:8px">
+          <span class="modal-desc">${tHtml("最近运行记录")}</span>
+        </div>
+        ${automationRunsHtml}
+      </div>
+      <div class="setting-field">
+        <div class="setting-field-head">
+          <span class="modal-desc">${tHtml("账号健康状态")}</span>
+        </div>
+        <div class="modal-hint">${tHtml("登录失效 / 页面异常 / 额度用尽会标红，额度偏低会标黄；单聊 Bot 选号会优先避开不可用账号。")}</div>
+        <div class="modal-hint">${escapeHtml(healthSummaryText)}</div>
+        <div class="preset-chips">${healthRowsHtml}</div>
+      </div>
+      ${modal.botsMessage ? `<div class="modal-hint ok-hint">${escapeHtml(modal.botsMessage)}</div>` : ""}
+    `;
+
     const tabBodyHtml =
       activeTab === "appearance"
         ? appearanceTabHtml
         : activeTab === "automation"
         ? automationTabHtml
+        : activeTab === "bots"
+        ? botsTabHtml
         : activeTab === "notifications"
         ? notificationsTabHtml
         : activeTab === "integrations" && !isMobile
@@ -20059,6 +20439,13 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
           state.settings.idleReclaimMins ?? (state.platform === "windows" ? 10 : 30)
         )
       ),
+      backgroundSuspendSecs: Math.max(
+        0,
+        Math.min(3600, state.settings.backgroundSuspendSecs ?? 45)
+      ),
+      botsMessage: null,
+      botDraft: null,
+      automationDraft: null,
       silentSyncIntervalMins: state.settings.silentSyncIntervalMins ?? 15,
       enableProtocolTransport: state.settings.enableProtocolTransport ?? true,
       uiZoomPercent: clampUiZoomPercent(state.settings.uiZoomPercent),
@@ -24456,6 +24843,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
   });
 
   bindImChannelEvents();
+  bindBotsEvents();
 
   document.querySelector<HTMLInputElement>("#modal-proto-capture-checkbox")?.addEventListener("change", async (ev) => {
     const enabled = (ev.currentTarget as HTMLInputElement).checked;
@@ -24529,6 +24917,27 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
         : 30;
       const input = document.querySelector<HTMLInputElement>("#modal-idle-reclaim-input");
       if (input) input.value = String(modal.idleReclaimMins);
+    });
+  });
+
+  document.querySelector<HTMLInputElement>("#modal-background-suspend-input")?.addEventListener("input", (ev) => {
+    if (modal.kind === "settings") {
+      const parsed = Number.parseInt((ev.currentTarget as HTMLInputElement).value, 10);
+      modal.backgroundSuspendSecs = Number.isFinite(parsed)
+        ? Math.min(3600, Math.max(0, parsed))
+        : 45;
+    }
+  });
+
+  document.querySelectorAll<HTMLElement>("[data-background-suspend-preset]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (modal.kind !== "settings" || modal.saving) return;
+      const parsed = Number.parseInt(btn.dataset.backgroundSuspendPreset ?? "45", 10);
+      modal.backgroundSuspendSecs = Number.isFinite(parsed)
+        ? Math.min(3600, Math.max(0, parsed))
+        : 45;
+      const input = document.querySelector<HTMLInputElement>("#modal-background-suspend-input");
+      if (input) input.value = String(modal.backgroundSuspendSecs);
     });
   });
 
@@ -26450,6 +26859,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
           isolateSameProxyKeepAlive: currentModal.isolateSameProxyKeepAlive,
           maxWarmDesktopViews: currentModal.maxWarmDesktopViews,
           idleReclaimMins: currentModal.idleReclaimMins,
+          backgroundSuspendSecs: currentModal.backgroundSuspendSecs,
           silentSyncIntervalMins: currentModal.silentSyncIntervalMins,
           enableProtocolTransport: currentModal.enableProtocolTransport,
           uiZoomPercent: currentModal.uiZoomPercent,
@@ -29369,3 +29779,259 @@ function bindImChannelEvents(): void {
   };
 
 void bootstrap();
+
+async function runBotSettingsCommand(
+  cmd: string,
+  args: Record<string, unknown>,
+  okMsg?: string
+): Promise<boolean> {
+  try {
+    const next = await invoke<ManagerSnapshot>(cmd, args);
+    acceptSnapshot(next);
+    if (modal.kind === "settings") {
+      modal.error = undefined;
+      if (okMsg) modal.botsMessage = okMsg;
+    }
+    render();
+    return true;
+  } catch (err) {
+    if (modal.kind === "settings") {
+      modal.error = String(err);
+      render();
+    }
+    return false;
+  }
+}
+
+function bindBotsEvents(): void {
+  if (modal.kind !== "settings") return;
+
+  const readAccountKey = (val: string): AccountKey | null => {
+    const idx = val.indexOf("::");
+    if (idx < 0) return null;
+    return { providerId: val.slice(0, idx), uuid: val.slice(idx + 2) };
+  };
+
+  const updateBotDraftField = (field: string, el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement): void => {
+    if (modal.kind !== "settings" || !modal.botDraft) return;
+    const draft = modal.botDraft;
+    if (field === "name") draft.name = (el as HTMLInputElement).value;
+    else if (field === "soulMd") draft.soulMd = (el as HTMLTextAreaElement).value;
+    else if (field === "memoryMd") draft.memoryMd = (el as HTMLTextAreaElement).value;
+    else if (field === "targetKind") draft.targetKind = (el as HTMLSelectElement).value as ImChannelTargetKind;
+    else if (field === "targetGroupId") draft.targetGroupId = (el as HTMLSelectElement).value || null;
+    else if (field === "targetAccount") draft.targetAccount = readAccountKey((el as HTMLSelectElement).value);
+    else if (field === "routingPolicy") draft.routingPolicy = (el as HTMLSelectElement).value;
+    else if (field === "permissionMode") draft.permissionMode = (el as HTMLSelectElement).value;
+    else if (field === "accountPool") {
+      const select = el as HTMLSelectElement;
+      draft.accountPool = Array.from(select.selectedOptions)
+        .map((o) => readAccountKey(o.value))
+        .filter((k): k is AccountKey => Boolean(k));
+    }
+  };
+
+  document.querySelector("#modal-bot-new-btn")?.addEventListener("click", () => {
+    if (modal.kind !== "settings" || !snapshot) return;
+    const firstAcc = snapshot.accounts[0];
+    const firstGroup = snapshot.groupChats[0];
+    modal.botDraft = {
+      id: "",
+      name: "",
+      enabled: true,
+      soulMd: "",
+      memoryMd: "",
+      targetKind: firstGroup ? "group" : "direct",
+      targetGroupId: firstGroup?.id ?? null,
+      targetAccount: firstAcc
+        ? { providerId: firstAcc.providerId, uuid: firstAcc.uuid }
+        : null,
+      accountPool: firstAcc
+        ? [{ providerId: firstAcc.providerId, uuid: firstAcc.uuid }]
+        : [],
+      routingPolicy: "quota",
+      permissionMode: "ask",
+      createdAtMs: 0,
+      updatedAtMs: 0,
+    };
+    modal.botsMessage = null;
+    modal.error = undefined;
+    render();
+  });
+
+  document.querySelectorAll<HTMLElement>("[data-bot-edit]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (modal.kind !== "settings" || !snapshot) return;
+      const bot = (snapshot.bots ?? []).find((b) => b.id === btn.dataset.botEdit);
+      if (!bot) return;
+      modal.botDraft = {
+        ...bot,
+        accountPool: [...bot.accountPool],
+      };
+      modal.botsMessage = null;
+      modal.error = undefined;
+      render();
+    });
+  });
+
+  document.querySelectorAll<HTMLElement>("[data-bot-del]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const id = btn.dataset.botDel ?? "";
+      if (!id) return;
+      void runBotSettingsCommand("delete_bot", { botId: id }, t("已删除 Bot"));
+    });
+  });
+
+  document.querySelectorAll<HTMLElement>("[data-bot-send]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const id = btn.dataset.botSend ?? "";
+      const input = document.querySelector<HTMLInputElement>(
+        `[data-bot-send-input="${CSS.escape(id)}"]`
+      );
+      const content = input?.value.trim() ?? "";
+      if (!id || !content) return;
+      if (input) input.value = "";
+      void runBotSettingsCommand("send_bot_message", { botId: id, content }, t("已发送给 Bot"));
+    });
+  });
+
+  document.querySelector("#modal-bot-cancel-btn")?.addEventListener("click", () => {
+    if (modal.kind !== "settings") return;
+    modal.botDraft = null;
+    render();
+  });
+
+  document.querySelector("#modal-bot-save-btn")?.addEventListener("click", () => {
+    if (modal.kind !== "settings" || !modal.botDraft) return;
+    const draft = modal.botDraft;
+    void runBotSettingsCommand("upsert_bot", { bot: draft }, t("Bot 已保存")).then((ok) => {
+      if (ok && modal.kind === "settings") {
+        modal.botDraft = null;
+        render();
+      }
+    });
+  });
+
+  document.querySelectorAll<HTMLElement>("[data-bot-field]").forEach((el) => {
+    const field = el.dataset.botField ?? "";
+    const handler = () =>
+      updateBotDraftField(field, el as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement);
+    el.addEventListener("input", handler);
+    el.addEventListener("change", handler);
+  });
+
+  document.querySelectorAll<HTMLElement>("[data-bot-item-status]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const itemId = btn.dataset.botItemId ?? "";
+      const status = btn.dataset.botItemStatus ?? "done";
+      if (!itemId) return;
+      void runBotSettingsCommand("resolve_bot_item", { itemId, status, resolution: null }, t("已更新待办"));
+    });
+  });
+
+  document.querySelector("#modal-automation-new-btn")?.addEventListener("click", () => {
+    if (modal.kind !== "settings" || !snapshot) return;
+    const firstBot = (snapshot.bots ?? [])[0];
+    modal.automationDraft = {
+      id: "",
+      name: "",
+      enabled: false,
+      botId: firstBot?.id ?? "",
+      prompt: "",
+      steps: [],
+      triggerKind: "manual",
+      intervalMinutes: 60,
+      lastRunAtMs: 0,
+      nextRunAtMs: 0,
+      createdAtMs: 0,
+      updatedAtMs: 0,
+    };
+    modal.botsMessage = null;
+    modal.error = undefined;
+    render();
+  });
+
+  document.querySelectorAll<HTMLElement>("[data-automation-edit]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (modal.kind !== "settings" || !snapshot) return;
+      const automation = (snapshot.automations ?? []).find(
+        (a) => a.id === btn.dataset.automationEdit
+      );
+      if (!automation) return;
+      modal.automationDraft = { ...automation, steps: [...automation.steps] };
+      modal.botsMessage = null;
+      modal.error = undefined;
+      render();
+    });
+  });
+
+  document.querySelectorAll<HTMLElement>("[data-automation-del]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const id = btn.dataset.automationDel ?? "";
+      if (!id) return;
+      void runBotSettingsCommand("delete_automation", { automationId: id }, t("已删除自动化"));
+    });
+  });
+
+  document.querySelectorAll<HTMLElement>("[data-automation-toggle]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const id = btn.dataset.automationToggle ?? "";
+      const enabled = btn.dataset.automationEnabled !== "1";
+      if (!id) return;
+      void runBotSettingsCommand(
+        "set_automation_enabled",
+        { automationId: id, enabled },
+        enabled ? t("自动化已启用") : t("自动化已停用")
+      );
+    });
+  });
+
+  document.querySelectorAll<HTMLElement>("[data-automation-run]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const id = btn.dataset.automationRun ?? "";
+      if (!id) return;
+      void runBotSettingsCommand("run_automation_now", { automationId: id }, t("自动化已运行"));
+    });
+  });
+
+  document.querySelector("#modal-automation-cancel-btn")?.addEventListener("click", () => {
+    if (modal.kind !== "settings") return;
+    modal.automationDraft = null;
+    render();
+  });
+
+  document.querySelector("#modal-automation-save-btn")?.addEventListener("click", () => {
+    if (modal.kind !== "settings" || !modal.automationDraft) return;
+    const draft = modal.automationDraft;
+    void runBotSettingsCommand("upsert_automation", { automation: draft }, t("自动化已保存")).then((ok) => {
+      if (ok && modal.kind === "settings") {
+        modal.automationDraft = null;
+        render();
+      }
+    });
+  });
+
+  const updateAutomationField = (
+    field: string,
+    el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
+  ): void => {
+    if (modal.kind !== "settings" || !modal.automationDraft) return;
+    const draft = modal.automationDraft;
+    if (field === "name") draft.name = (el as HTMLInputElement).value;
+    else if (field === "botId") draft.botId = (el as HTMLSelectElement).value;
+    else if (field === "triggerKind") draft.triggerKind = (el as HTMLSelectElement).value;
+    else if (field === "intervalMinutes") {
+      const parsed = Number.parseInt((el as HTMLInputElement).value, 10);
+      draft.intervalMinutes = Number.isFinite(parsed) ? Math.max(0, Math.min(10080, parsed)) : 60;
+    } else if (field === "prompt") draft.prompt = (el as HTMLTextAreaElement).value;
+    else if (field === "enabled") draft.enabled = (el as HTMLInputElement).checked;
+  };
+
+  document.querySelectorAll<HTMLElement>("[data-automation-field]").forEach((el) => {
+    const field = el.dataset.automationField ?? "";
+    const handler = () =>
+      updateAutomationField(field, el as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement);
+    el.addEventListener("input", handler);
+    el.addEventListener("change", handler);
+  });
+}

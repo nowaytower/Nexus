@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-upsert-bot"
+description = "Enables the upsert_bot command without any pre-configured scope."
+commands.allow = ["upsert_bot"]
+
+[[permission]]
+identifier = "deny-upsert-bot"
+description = "Denies the upsert_bot command without any pre-configured scope."
+commands.deny = ["upsert_bot"]

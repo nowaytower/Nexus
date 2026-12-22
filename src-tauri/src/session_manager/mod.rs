@@ -82,6 +82,7 @@ pub(super) struct CloudAutoPushState {
   fatal_passphrase: Option<String>,
 }
 
+mod bots;
 mod webview_scripts;
 use webview_scripts::*;
 
@@ -197,6 +198,14 @@ pub struct ManagerSnapshot {
   pub remote_control_sync_allowed: bool,
   #[serde(default)]
   pub cloud_account: crate::storage::CloudAccountSnapshot,
+  #[serde(default)]
+  pub bots: Vec<crate::storage::BotProfile>,
+  #[serde(default)]
+  pub bot_items: Vec<crate::storage::BotItem>,
+  #[serde(default)]
+  pub automations: Vec<crate::storage::BotAutomation>,
+  #[serde(default)]
+  pub automation_runs: Vec<crate::storage::AutomationRun>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -251,6 +260,7 @@ struct WarmDesktopEntry {
   last_used_ms: u64,
   alive_flag: Arc<AtomicBool>,
   suspended: Arc<AtomicBool>,
+  reloading: Arc<AtomicBool>,
 }
 
 struct ActiveSessionSlot {
@@ -2652,6 +2662,10 @@ impl SessionManager {
         .store
         .cloud_account
         .to_snapshot(crate::self_hosted_sync::official_server_url().as_deref()),
+      bots: locked.store.bots.clone(),
+      bot_items: locked.store.bot_items.clone(),
+      automations: locked.store.automations.clone(),
+      automation_runs: locked.store.automation_runs.clone(),
       remote_hosts: if crate::extensions::is_remote_control_sync_allowed(
         &locked.store.settings.webdav.url,
       ) {
@@ -3360,6 +3374,7 @@ impl SessionManager {
         mgr_prewarm.prewarm_next_cold_account(&app_prewarm).await;
       }
     });
+    self.start_automation_scheduler(app.clone());
   }
 
   async fn retry_pending_cleanups(&self, app: &AppHandle) {
@@ -3686,16 +3701,22 @@ impl SessionManager {
     {
       let suspend_candidates: Vec<(AccountKey, String, u64, Arc<AtomicBool>)> = {
         let locked = self.inner.lock().await;
+        let suspend_idle_ms =
+          (locked.store.settings.background_suspend_secs as u64).saturating_mul(1000);
         let needs_auth_members = Self::group_needs_auth_members(&locked);
         locked
           .warm_pool
           .iter()
           .filter(|(k, entry)| {
-            !entry.suspended.load(Ordering::SeqCst)
+            suspend_idle_ms > 0
+              && k.provider_id.suspend_mode() != crate::providers::SuspendMode::Never
+              && !locked.modal_active
+              && !entry.suspended.load(Ordering::SeqCst)
+              && !entry.reloading.load(Ordering::SeqCst)
               && entry.paint_ready
               && entry.popup_label.is_none()
               && entry.last_used_ms > 0
-              && now.saturating_sub(entry.last_used_ms) >= 45_000
+              && now.saturating_sub(entry.last_used_ms) >= suspend_idle_ms
               && locked.active_slot.as_ref().map(|s| &s.account_key) != Some(*k)
               && !locked.desktop_extra_webviews.iter().any(|(ek, ..)| ek == *k)
               && locked.in_flight_group_members.get(*k).copied().unwrap_or(0) == 0
@@ -3714,9 +3735,13 @@ impl SessionManager {
 
       let busy_check_js = r#"(() => {
   try {
+    const hasDraft = Array.from(document.querySelectorAll('textarea, [contenteditable="true"]')).some((el) => {
+      try { return ((el.value || el.innerText || '') + '').trim().length > 0; } catch (_) { return false; }
+    });
     const busy = Boolean(
       (window.__maamWebReplyTracker && window.__maamWebReplyTracker.pending) ||
-      (window.__maamGroupJobs && Object.keys(window.__maamGroupJobs).length > 0)
+      (window.__maamGroupJobs && Object.keys(window.__maamGroupJobs).length > 0) ||
+      hasDraft
     );
     return JSON.stringify({ busy });
   } catch (_) {
@@ -3887,23 +3912,73 @@ impl SessionManager {
     entry: &WarmDesktopEntry,
     auto_approve: bool,
   ) {
-    if !entry.suspended.swap(false, Ordering::SeqCst) {
+    if entry.reloading.load(Ordering::SeqCst) || !entry.suspended.swap(false, Ordering::SeqCst) {
       return;
     }
     if let Some(wv) = app.get_webview(&entry.webview_label) {
       #[cfg(windows)]
       platform::resume_windows_webview(&wv);
-      if entry.account_key.provider_id.is_muse() {
-        // Muse 页面依赖长连接与完整前端状态，挂起后恢复旧现场会落入它自己的“出错了”错误页；
-        // 唤醒时直接重新加载页面，保持后台休眠省内存的同时避免恢复出坏状态。
-        let _ = wv.eval("setTimeout(() => { try { window.location.reload(); } catch (_) {} }, 60);");
-      } else {
-        let sync_js = format!(
-          "(() => {{ try {{ window.__maamAutoApprove = {}; if (typeof window.__maamSyncAutoApproveWatcher === 'function') window.__maamSyncAutoApproveWatcher(); if (window.__maamAutoApprove && typeof window.__maamScanAutoApprove === 'function') window.__maamScanAutoApprove(); }} catch (_) {{}} }})()",
-          if auto_approve { "true" } else { "false" }
+      if entry.account_key.provider_id.suspend_mode()
+        == crate::providers::SuspendMode::ReloadOnResume
+      {
+        // 网页 SPA 恢复旧现场会落入它自己的“出错了”错误页：隐藏旧页、重新加载，
+        // 等首屏可绘制后再显示，避免用户先看到错误页。
+        entry.reloading.store(true, Ordering::SeqCst);
+        let _ = wv.hide();
+        let _ = wv.eval(
+          "try { window.__maamReadySince = 0; window.__maamReadyFrames = 0; window.location.reload(); } catch (_) {}",
         );
-        let _ = wv.eval(&sync_js);
+        let app_c = app.clone();
+        let key = entry.account_key.clone();
+        let label = entry.webview_label.clone();
+        let vid = entry.view_instance_id;
+        let reloading = Arc::clone(&entry.reloading);
+        let probe_notify = Arc::clone(&entry.probe_notify);
+        tauri::async_runtime::spawn(async move {
+          tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+          let mut ready = false;
+          for _ in 0..100 {
+            if !reloading.load(Ordering::SeqCst) {
+              return;
+            }
+            let Some(wv_now) = app_c.get_webview(&label) else {
+              break;
+            };
+            if Self::eval_paint_ready(&wv_now).await {
+              ready = true;
+              break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(180)).await;
+          }
+          if let Some(mgr_state) = app_c.try_state::<Arc<SessionManager>>() {
+            let mgr = mgr_state.inner().clone();
+            let mut still_current = false;
+            {
+              let mut locked = mgr.inner.lock().await;
+              if let Some(e) = locked.warm_pool.get_mut(&key) {
+                if e.view_instance_id == vid {
+                  e.reloading.store(false, Ordering::SeqCst);
+                  if ready {
+                    e.paint_ready = true;
+                    e.last_used_ms = now_ms();
+                  }
+                  still_current = true;
+                }
+              }
+            }
+            probe_notify.notify_one();
+            if still_current {
+              mgr.recompute_desktop_bounds(&app_c).await;
+            }
+          }
+        });
+        return;
       }
+      let sync_js = format!(
+        "(() => {{ try {{ window.__maamAutoApprove = {}; if (typeof window.__maamSyncAutoApproveWatcher === 'function') window.__maamSyncAutoApproveWatcher(); if (window.__maamAutoApprove && typeof window.__maamScanAutoApprove === 'function') window.__maamScanAutoApprove(); }} catch (_) {{}} }})()",
+        if auto_approve { "true" } else { "false" }
+      );
+      let _ = wv.eval(&sync_js);
     }
     entry.probe_notify.notify_one();
   }
@@ -4045,6 +4120,10 @@ impl SessionManager {
     #[cfg(windows)]
     let mut labels_to_park_offscreen: Vec<String> = Vec::new();
     for entry in locked.warm_pool.values() {
+      if entry.reloading.load(Ordering::SeqCst) {
+        labels_to_hide.push(entry.webview_label.clone());
+        continue;
+      }
       let keep_visible = Some(&entry.webview_label) == active_committed_label.as_ref()
         || (stage_loading_behind && Some(&entry.webview_label) == active_loading_label.as_ref())
         || extra_rects.contains_key(&entry.account_key);
@@ -4145,35 +4224,41 @@ impl SessionManager {
               }
             }
           } else {
+            let mut active_reloading = false;
             if let Some(entry) = locked
               .active_slot
               .as_ref()
               .and_then(|s| locked.warm_pool.get(&s.account_key))
             {
               Self::resume_warm_entry_if_needed(app, entry, auto_approve);
+              active_reloading = entry.reloading.load(Ordering::SeqCst);
             }
-            if locked.take_reset_extra_zoom(&active_label, base_zoom) {
-              let _ = acc_wv.set_zoom(base_zoom);
-            }
-            stage_active_label = Some(active_label.clone());
-            let rect = (left_phys as i32, top_phys as i32, right_phys, wv_height_phys);
-            if locked.should_apply_webview_bounds(&active_label, rect) {
-              let _ = acc_wv.set_bounds(tauri::Rect {
-                position: tauri::PhysicalPosition::new(rect.0, rect.1).into(),
-                size: tauri::PhysicalSize::new(rect.2, rect.3).into(),
-              });
-              #[cfg(target_os = "macos")]
-              platform::apply_macos_webview_bottom_corners(&acc_wv, 19.0);
-            }
-            // bounds 没变化时也要确保激活页处于显示/解冻状态，再抬到最上层，
-            // 避免被 park/hide 过的 webview 残留隐藏或冻结而出现整块白屏；
-            // 已处于最前/解冻状态时不再重复 show/raise，避免周期刷新触发布局时闪烁。
-            if locked.take_z_state_change(&active_label, true) {
-              #[cfg(windows)]
-              platform::set_windows_webview_memory_usage_low(&acc_wv, false);
-              let _ = acc_wv.show();
-              Self::set_right_webview_input_frozen(&acc_wv, false);
-              platform::raise_desktop_webview_to_front(&acc_wv);
+            if active_reloading {
+              let _ = acc_wv.hide();
+            } else {
+              if locked.take_reset_extra_zoom(&active_label, base_zoom) {
+                let _ = acc_wv.set_zoom(base_zoom);
+              }
+              stage_active_label = Some(active_label.clone());
+              let rect = (left_phys as i32, top_phys as i32, right_phys, wv_height_phys);
+              if locked.should_apply_webview_bounds(&active_label, rect) {
+                let _ = acc_wv.set_bounds(tauri::Rect {
+                  position: tauri::PhysicalPosition::new(rect.0, rect.1).into(),
+                  size: tauri::PhysicalSize::new(rect.2, rect.3).into(),
+                });
+                #[cfg(target_os = "macos")]
+                platform::apply_macos_webview_bottom_corners(&acc_wv, 19.0);
+              }
+              // bounds 没变化时也要确保激活页处于显示/解冻状态，再抬到最上层，
+              // 避免被 park/hide 过的 webview 残留隐藏或冻结而出现整块白屏；
+              // 已处于最前/解冻状态时不再重复 show/raise，避免周期刷新触发布局时闪烁。
+              if locked.take_z_state_change(&active_label, true) {
+                #[cfg(windows)]
+                platform::set_windows_webview_memory_usage_low(&acc_wv, false);
+                let _ = acc_wv.show();
+                Self::set_right_webview_input_frozen(&acc_wv, false);
+                platform::raise_desktop_webview_to_front(&acc_wv);
+              }
             }
           }
         }
@@ -4222,6 +4307,12 @@ impl SessionManager {
     for (key, (px, py, pw, ph, extra_zoom)) in &extra_rects {
       if let Some(entry) = locked.warm_pool.get(key) {
         Self::resume_warm_entry_if_needed(app, entry, auto_approve);
+        if entry.reloading.load(Ordering::SeqCst) {
+          if let Some(wv) = app.get_webview(&entry.webview_label) {
+            let _ = wv.hide();
+          }
+          continue;
+        }
         let rect = (*px, *py, *pw, *ph);
         let target_zoom = (base_zoom * extra_zoom.unwrap_or(1.0)).clamp(0.4, 2.0);
         if let Some(wv) = app.get_webview(&entry.webview_label) {

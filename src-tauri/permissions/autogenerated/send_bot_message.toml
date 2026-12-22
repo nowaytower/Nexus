@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-send-bot-message"
+description = "Enables the send_bot_message command without any pre-configured scope."
+commands.allow = ["send_bot_message"]
+
+[[permission]]
+identifier = "deny-send-bot-message"
+description = "Denies the send_bot_message command without any pre-configured scope."
+commands.deny = ["send_bot_message"]

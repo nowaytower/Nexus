@@ -1354,6 +1354,7 @@ async fn update_app_settings(
   isolate_same_proxy_keep_alive: Option<bool>,
   max_warm_desktop_views: Option<u8>,
   idle_reclaim_mins: Option<u16>,
+  background_suspend_secs: Option<u16>,
   silent_sync_interval_mins: Option<u16>,
   enable_protocol_transport: Option<bool>,
   ui_zoom_percent: Option<u16>,
@@ -1384,6 +1385,7 @@ async fn update_app_settings(
       isolate_same_proxy_keep_alive,
       max_warm_desktop_views,
       idle_reclaim_mins,
+      background_suspend_secs,
       silent_sync_interval_mins,
       enable_protocol_transport,
       ui_zoom_percent,
@@ -3578,6 +3580,92 @@ fn save_desktop_window_state(win: &tauri::Window, path: &std::path::Path) {
   }
 }
 
+#[tauri::command]
+async fn upsert_bot(
+  app: AppHandle,
+  mgr: State<'_, Arc<SessionManager>>,
+  bot: crate::storage::BotProfile,
+) -> Result<ManagerSnapshot, String> {
+  mgr.upsert_bot(&app, bot).await
+}
+
+#[tauri::command]
+async fn delete_bot(
+  app: AppHandle,
+  mgr: State<'_, Arc<SessionManager>>,
+  bot_id: String,
+) -> Result<ManagerSnapshot, String> {
+  mgr.delete_bot(&app, &bot_id).await
+}
+
+#[tauri::command]
+async fn send_bot_message(
+  app: AppHandle,
+  mgr: State<'_, Arc<SessionManager>>,
+  bot_id: String,
+  content: String,
+) -> Result<ManagerSnapshot, String> {
+  mgr.send_bot_message(&app, &bot_id, &content).await
+}
+
+#[tauri::command]
+async fn write_bot_memory(
+  app: AppHandle,
+  mgr: State<'_, Arc<SessionManager>>,
+  bot_id: String,
+  memory_md: String,
+) -> Result<ManagerSnapshot, String> {
+  mgr.write_bot_memory(&app, &bot_id, &memory_md).await
+}
+
+#[tauri::command]
+async fn resolve_bot_item(
+  app: AppHandle,
+  mgr: State<'_, Arc<SessionManager>>,
+  item_id: String,
+  status: Option<String>,
+  resolution: Option<String>,
+) -> Result<ManagerSnapshot, String> {
+  mgr.resolve_bot_item(&app, &item_id, status, resolution).await
+}
+
+#[tauri::command]
+async fn upsert_automation(
+  app: AppHandle,
+  mgr: State<'_, Arc<SessionManager>>,
+  automation: crate::storage::BotAutomation,
+) -> Result<ManagerSnapshot, String> {
+  mgr.upsert_automation(&app, automation).await
+}
+
+#[tauri::command]
+async fn delete_automation(
+  app: AppHandle,
+  mgr: State<'_, Arc<SessionManager>>,
+  automation_id: String,
+) -> Result<ManagerSnapshot, String> {
+  mgr.delete_automation(&app, &automation_id).await
+}
+
+#[tauri::command]
+async fn set_automation_enabled(
+  app: AppHandle,
+  mgr: State<'_, Arc<SessionManager>>,
+  automation_id: String,
+  enabled: bool,
+) -> Result<ManagerSnapshot, String> {
+  mgr.set_automation_enabled(&app, &automation_id, enabled).await
+}
+
+#[tauri::command]
+async fn run_automation_now(
+  app: AppHandle,
+  mgr: State<'_, Arc<SessionManager>>,
+  automation_id: String,
+) -> Result<ManagerSnapshot, String> {
+  mgr.run_automation_now(&app, &automation_id).await
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
   let _ = rustls::crypto::ring::default_provider().install_default();
@@ -3999,6 +4087,15 @@ pub fn run() {
       dismiss_notice,
       trigger_quota_sync,
       update_app_settings,
+      upsert_bot,
+      delete_bot,
+      send_bot_message,
+      write_bot_memory,
+      resolve_bot_item,
+      upsert_automation,
+      delete_automation,
+      set_automation_enabled,
+      run_automation_now,
       translate_text,
       test_reply_notification,
       switch_direct_chat_topic,

@@ -323,6 +323,7 @@ export interface AppSettings {
   isolateSameProxyKeepAlive: boolean;
   maxWarmDesktopViews?: number;
   idleReclaimMins?: number;
+  backgroundSuspendSecs?: number;
   silentSyncIntervalMins: number;
   enableProtocolTransport?: boolean;
   uiZoomPercent?: number;
@@ -786,6 +787,67 @@ export interface AccountPageError {
   message: string;
 }
 
+export interface BotProfile {
+  id: string;
+  name: string;
+  enabled: boolean;
+  soulMd: string;
+  memoryMd: string;
+  targetKind: ImChannelTargetKind;
+  targetGroupId?: string | null;
+  targetAccount?: AccountKey | null;
+  accountPool: AccountKey[];
+  routingPolicy: string;
+  permissionMode: string;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export interface BotItem {
+  id: string;
+  botId: string;
+  title: string;
+  detail: string;
+  status: string;
+  source: string;
+  requestedBy: string;
+  sourceRef?: string | null;
+  resolution?: string | null;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export interface AutomationStep {
+  botId: string;
+  prompt: string;
+}
+
+export interface BotAutomation {
+  id: string;
+  name: string;
+  enabled: boolean;
+  botId: string;
+  prompt: string;
+  steps: AutomationStep[];
+  triggerKind: string;
+  intervalMinutes: number;
+  lastRunAtMs: number;
+  nextRunAtMs: number;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export interface AutomationRun {
+  id: string;
+  automationId: string;
+  status: string;
+  error?: string | null;
+  resultPreview: string;
+  requestedBy: string;
+  startedAtMs: number;
+  finishedAtMs: number;
+}
+
 export interface ManagerSnapshot {
   stateVersion?: number;
   platform: string;
@@ -827,6 +889,10 @@ export interface ManagerSnapshot {
   remoteHosts?: RemoteHostPresence[];
   remoteControlSyncAllowed?: boolean;
   cloudAccount?: CloudAccountSnapshot;
+  bots?: BotProfile[];
+  botItems?: BotItem[];
+  automations?: BotAutomation[];
+  automationRuns?: AutomationRun[];
 }
 
 export interface UpdateCheckResult {

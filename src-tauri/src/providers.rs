@@ -2,6 +2,13 @@ use serde::{Deserialize, Serialize};
 use std::sync::{OnceLock, RwLock};
 use url::Url;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SuspendMode {
+  Resume,
+  ReloadOnResume,
+  Never,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct ProviderId(String);
@@ -89,6 +96,17 @@ impl ProviderId {
 
   pub fn is_custom(&self) -> bool {
     self.0.starts_with("custom-") && self.0.len() > "custom-".len()
+  }
+
+  /// 后台挂起后的恢复策略：网页 SPA（Muse 等）恢复旧现场会坏，需要重新加载。
+  pub fn suspend_mode(&self) -> SuspendMode {
+    if self.is_muse() || self.is_custom() {
+      SuspendMode::ReloadOnResume
+    } else if self.is_external() {
+      SuspendMode::Never
+    } else {
+      SuspendMode::Resume
+    }
   }
 
   pub fn parse(value: &str) -> Option<Self> {

@@ -3012,6 +3012,7 @@ impl SessionManager {
     isolate_same_proxy_keep_alive: Option<bool>,
     max_warm_desktop_views: Option<u8>,
     idle_reclaim_mins: Option<u16>,
+    background_suspend_secs: Option<u16>,
     silent_sync_interval_mins: Option<u16>,
     enable_protocol_transport: Option<bool>,
     ui_zoom_percent: Option<u16>,
@@ -3108,6 +3109,9 @@ impl SessionManager {
       let next_idle_reclaim = idle_reclaim_mins
         .map(normalize_idle_reclaim_mins)
         .unwrap_or_else(|| normalize_idle_reclaim_mins(previous.idle_reclaim_mins));
+      let next_suspend_secs = background_suspend_secs
+        .map(crate::storage::normalize_background_suspend_secs)
+        .unwrap_or(previous.background_suspend_secs);
       let next_interval = silent_sync_interval_mins
         .map(|v| v.min(120))
         .unwrap_or(previous.silent_sync_interval_mins);
@@ -3175,6 +3179,7 @@ impl SessionManager {
       locked.store.settings.isolate_same_proxy_keep_alive = next_isolate;
       locked.store.settings.max_warm_desktop_views = next_max_warm;
       locked.store.settings.idle_reclaim_mins = next_idle_reclaim;
+      locked.store.settings.background_suspend_secs = next_suspend_secs;
       locked.store.settings.silent_sync_interval_mins = next_interval;
       locked.store.settings.enable_protocol_transport = next_protocol;
       locked.store.settings.ui_zoom_percent = next_ui_zoom;
