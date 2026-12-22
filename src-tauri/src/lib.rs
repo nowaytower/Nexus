@@ -3508,7 +3508,6 @@ fn try_forward_cue_callback_from_cli() -> bool {
   true
 }
 
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
 #[cfg(desktop)]
 const DEFAULT_DESKTOP_WINDOW_WIDTH: f64 = 1360.0;
 #[cfg(desktop)]
@@ -3579,6 +3578,7 @@ fn save_desktop_window_state(win: &tauri::Window, path: &std::path::Path) {
   }
 }
 
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
   let _ = rustls::crypto::ring::default_provider().install_default();
   #[cfg(desktop)]
