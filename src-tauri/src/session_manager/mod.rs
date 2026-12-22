@@ -3691,7 +3691,8 @@ impl SessionManager {
           .warm_pool
           .iter()
           .filter(|(k, entry)| {
-            !entry.suspended.load(Ordering::SeqCst)
+            !k.provider_id.is_muse()
+              && !entry.suspended.load(Ordering::SeqCst)
               && entry.paint_ready
               && entry.popup_label.is_none()
               && entry.last_used_ms > 0
