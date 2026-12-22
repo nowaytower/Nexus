@@ -3691,8 +3691,7 @@ impl SessionManager {
           .warm_pool
           .iter()
           .filter(|(k, entry)| {
-            !k.provider_id.is_muse()
-              && !entry.suspended.load(Ordering::SeqCst)
+            !entry.suspended.load(Ordering::SeqCst)
               && entry.paint_ready
               && entry.popup_label.is_none()
               && entry.last_used_ms > 0
@@ -3894,11 +3893,17 @@ impl SessionManager {
     if let Some(wv) = app.get_webview(&entry.webview_label) {
       #[cfg(windows)]
       platform::resume_windows_webview(&wv);
-      let sync_js = format!(
-        "(() => {{ try {{ window.__maamAutoApprove = {}; if (typeof window.__maamSyncAutoApproveWatcher === 'function') window.__maamSyncAutoApproveWatcher(); if (window.__maamAutoApprove && typeof window.__maamScanAutoApprove === 'function') window.__maamScanAutoApprove(); }} catch (_) {{}} }})()",
-        if auto_approve { "true" } else { "false" }
-      );
-      let _ = wv.eval(&sync_js);
+      if entry.account_key.provider_id.is_muse() {
+        // Muse 页面依赖长连接与完整前端状态，挂起后恢复旧现场会落入它自己的“出错了”错误页；
+        // 唤醒时直接重新加载页面，保持后台休眠省内存的同时避免恢复出坏状态。
+        let _ = wv.eval("setTimeout(() => { try { window.location.reload(); } catch (_) {} }, 60);");
+      } else {
+        let sync_js = format!(
+          "(() => {{ try {{ window.__maamAutoApprove = {}; if (typeof window.__maamSyncAutoApproveWatcher === 'function') window.__maamSyncAutoApproveWatcher(); if (window.__maamAutoApprove && typeof window.__maamScanAutoApprove === 'function') window.__maamScanAutoApprove(); }} catch (_) {{}} }})()",
+          if auto_approve { "true" } else { "false" }
+        );
+        let _ = wv.eval(&sync_js);
+      }
     }
     entry.probe_notify.notify_one();
   }
