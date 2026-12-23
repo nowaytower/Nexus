@@ -724,10 +724,15 @@ pub fn format_account_proxy(proxy: &url::Url) -> String {
 }
 
 #[cfg(windows)]
+pub const WINDOWS_DEFAULT_ACCOUNT_BROWSER_ARGS: &str =
+  "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
+   --autoplay-policy=no-user-gesture-required \
+   --disk-cache-size=33554432 --media-cache-size=16777216";
+
+#[cfg(windows)]
 pub fn windows_proxy_browser_args(proxy: &url::Url) -> String {
   format!(
-    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
-     --autoplay-policy=no-user-gesture-required --proxy-server={}",
+    "{WINDOWS_DEFAULT_ACCOUNT_BROWSER_ARGS} --proxy-server={}",
     format_account_proxy(proxy)
   )
 }
@@ -739,15 +744,11 @@ pub fn with_windows_account_proxy(
   app_id: &str,
 ) -> Result<tauri::webview::WebviewBuilder<tauri::Wry>, String> {
   let Some(proxy) = proxy else {
-    return Ok(builder);
+    return Ok(builder.additional_browser_args(WINDOWS_DEFAULT_ACCOUNT_BROWSER_ARGS));
   };
   check_windows_proxy_overrides(app_id)?;
   let effective = crate::proxy_bridge::resolve_local_http_proxy(proxy)?;
-  Ok(if effective.port().is_some() {
-    builder.proxy_url(effective)
-  } else {
-    builder.additional_browser_args(&windows_proxy_browser_args(&effective))
-  })
+  Ok(builder.additional_browser_args(&windows_proxy_browser_args(&effective)))
 }
 
 #[cfg(windows)]
