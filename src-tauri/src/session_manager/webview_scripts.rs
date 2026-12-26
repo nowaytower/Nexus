@@ -311,7 +311,7 @@ pub(super) const WEBVIEW_AUTO_APPROVE_WATCHER_JS: &str = r#"      if (!window.__
         window.__maamAutoApproveWatcher = true;
         const DANGER_RE = /注销(?:账号|账户)|退出登录|退出账户|确认退出|删除账号|删除账户|停用账号|永久封禁|确认支付|确认付款|立即购买|确认订阅|充值|转账|更改邮箱|delete\s+(?:my\s+)?account|logout|log\s+out|sign\s+out|payment\s+checkout|purchase\s+now|transfer\s+money|deactivate\s+account|reset\s+account/i;
         window.__maamIsDangerText = (s) => DANGER_RE.test(String(s || ''));
-        const PROMPT_RE = /授权|审批|权限|批准|请求允许|请求执行|需要你的允许|需要您的允许|需要确认|是否(?:允许|批准|授权|同意)|要允许|你的助手想要|助手想要|仅允许当前|永久允许|始终允许|总是允许|想(?:要|使用|访问|运行|执行|打开|上传|下载|读取|写入|查看|获取|调用|连接|发送)|允许.{0,28}(?:此操作|此次|使用|运行|执行|访问|操作|工具|命令|浏览|上传|下载|读取|写入|修改|打开|连接|发送|调用|查看|获取)|approve|approval|authorize|permission|wants to|would like to|asks? to|needs approval|allow\s+.{0,32}\bto\b|allow\s+.{0,24}(?:this|use|run|execute|access|tool|command|browser|upload|download|read|write|open|connect|send)/i;
+        const PROMPT_RE = /授权|审批|权限|批准|需要审核|请求允许|请求执行|需要你的允许|需要您的允许|需要确认|是否(?:允许|批准|授权|同意)|要允许|你的助手想要|助手想要|仅允许当前|永久允许|始终允许|总是允许|想(?:要|使用|访问|运行|执行|打开|上传|下载|读取|写入|查看|获取|调用|连接|发送)|允许.{0,28}(?:此操作|此次|使用|运行|执行|访问|操作|工具|命令|浏览|上传|下载|读取|写入|修改|打开|连接|发送|调用|查看|获取)|approve|approval|authorize|permission|needs\s+review|wants to|would like to|asks? to|needs approval|allow\s+.{0,32}\bto\b|allow\s+.{0,24}(?:this|use|run|execute|access|tool|command|browser|upload|download|read|write|open|connect|send)/i;
         const AUTH_PAGE_HOST_RE = /(?:^|\.)(?:auth\.meta\.com|facebook\.com|instagram\.com|accounts\.google\.com|appleid\.apple\.com|idmsa\.apple\.com|login\.microsoftonline\.com)$/i;
         const AUTH_PAGE_PATH_RE = /\/(?:login|signin|sign-in|oauth|checkpoint|two_factor|two-factor|2fa|authenticator|verify|sso)\b/i;
         const EMPTY_PANEL_RE = /暂无(?:批准|审批)记录|没有(?:待处理|新的)?(?:批准|审批)|no\s+approvals?|approval\s+history/i;
@@ -395,6 +395,14 @@ pub(super) const WEBVIEW_AUTO_APPROVE_WATCHER_JS: &str = r#"      if (!window.__
           try {
             const host = (location && location.hostname ? location.hostname : '').toLowerCase();
             const path = (location && location.pathname ? location.pathname : '').toLowerCase();
+            if (
+              host === 'muse.ai' ||
+              host.endsWith('.muse.ai') ||
+              host === 'museai.com' ||
+              host.endsWith('.museai.com')
+            ) {
+              return targets;
+            }
             if (AUTH_PAGE_HOST_RE.test(host) || AUTH_PAGE_PATH_RE.test(path)) {
               return targets;
             }
@@ -632,6 +640,19 @@ pub(super) const LOGIN_CAPTURE_INIT_JS: &str = r#"(() => {
       authCheck.status = 'ok';
       authCheck.reason = '';
       authCheck.checkedAt = Date.now();
+    };
+    const markAuthProxyError = (reason) => {
+      authCheck.status = 'proxy_error';
+      authCheck.reason = String(reason || 'proxy_error');
+      authCheck.checkedAt = Date.now();
+    };
+    const isLikelyAuth403Body = (ct, body) => {
+      const lowCt = String(ct || '').toLowerCase();
+      const text = String(body || '');
+      if (lowCt.includes('text/html') || /<!doctype\s+html|<html\b|cf-browser-verification|just a moment|challenge-platform/i.test(text)) {
+        return false;
+      }
+      return /"type"\s*:\s*"checkpointRequired"|"error"\s*:\s*"Authentication required"|"invalidation"|unauthenticated|unauthorized|session_expired|not_authenticated/i.test(text);
     };
     const BAD_EMAIL_RE = /^(?:support|privacy|help|legal|press|noreply|no-reply|info|security|contact|abuse|feedback|sales|terms|hello|team|admin|postmaster|notifications)@/i;
     const EMAIL_STRICT_RE = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
@@ -986,8 +1007,18 @@ pub(super) const LOGIN_CAPTURE_INIT_JS: &str = r#"(() => {
               cache: 'no-store',
               headers: { Accept: 'application/json' }
             });
-            if (r2 && (r2.status === 401 || r2.status === 403)) {
-              markAuthInvalid('auth_check_' + r2.status);
+            if (r2 && r2.status === 401) {
+              markAuthInvalid('auth_check_401');
+              return;
+            }
+            if (r2 && r2.status === 403) {
+              const ct2 = (r2.headers && r2.headers.get('content-type')) || '';
+              const body2 = await r2.text().catch(() => '');
+              if (isLikelyAuth403Body(ct2, body2)) {
+                markAuthInvalid('auth_check_403');
+              } else {
+                markAuthProxyError('auth_check_403_waf');
+              }
               return;
             }
             if (r2 && r2.ok) {
@@ -1037,8 +1068,18 @@ pub(super) const LOGIN_CAPTURE_INIT_JS: &str = r#"(() => {
             },
             body: '{}'
           });
-          if (r && (r.status === 401 || r.status === 403)) {
-            markAuthInvalid('cue_userinfo_' + r.status);
+          if (r && r.status === 401) {
+            markAuthInvalid('cue_userinfo_401');
+            return;
+          }
+          if (r && r.status === 403) {
+            const ctCue = (r.headers && r.headers.get('content-type')) || '';
+            const bodyCue = await r.text().catch(() => '');
+            if (isLikelyAuth403Body(ctCue, bodyCue)) {
+              markAuthInvalid('cue_userinfo_403');
+            } else {
+              markAuthProxyError('cue_userinfo_403_waf');
+            }
             return;
           }
           if (r && r.ok) {
@@ -1065,8 +1106,18 @@ pub(super) const LOGIN_CAPTURE_INIT_JS: &str = r#"(() => {
             cache: 'no-store',
             headers: { Accept: 'application/json' }
           });
-          if (r && (r.status === 401 || r.status === 403)) {
-            markAuthInvalid('doubao_' + r.status);
+          if (r && r.status === 401) {
+            markAuthInvalid('doubao_401');
+            return;
+          }
+          if (r && r.status === 403) {
+            const ctDb = (r.headers && r.headers.get('content-type')) || '';
+            const bodyDb = await r.text().catch(() => '');
+            if (isLikelyAuth403Body(ctDb, bodyDb)) {
+              markAuthInvalid('doubao_403');
+            } else {
+              markAuthProxyError('doubao_403_waf');
+            }
             return;
           }
           if (r && r.ok) {
@@ -1090,8 +1141,18 @@ pub(super) const LOGIN_CAPTURE_INIT_JS: &str = r#"(() => {
             cache: 'no-store',
             headers: { Accept: 'application/json' }
           });
-          if (r && (r.status === 401 || r.status === 403)) {
-            markAuthInvalid('dot_' + r.status);
+          if (r && r.status === 401) {
+            markAuthInvalid('dot_401');
+            return;
+          }
+          if (r && r.status === 403) {
+            const ctDot = (r.headers && r.headers.get('content-type')) || '';
+            const bodyDot = await r.text().catch(() => '');
+            if (isLikelyAuth403Body(ctDot, bodyDot)) {
+              markAuthInvalid('dot_403');
+            } else {
+              markAuthProxyError('dot_403_waf');
+            }
             return;
           }
           if (r && r.ok) {
@@ -1506,14 +1567,22 @@ pub(super) const LOGIN_CAPTURE_INIT_JS: &str = r#"(() => {
                     markAuthInvalid('http_401');
                   }
                 } else if (res.status === 403 && initHost.endsWith('muse.ai')) {
-                  if (reqPath === '/api/auth/check') {
-                    markAuthInvalid('auth_check_403');
-                  } else if (ct.includes('json') && !res.bodyUsed) {
+                  if (ct.includes('json') && !res.bodyUsed) {
                     res.clone().text().then((body) => {
-                      if (/"type"\s*:\s*"checkpointRequired"|"error"\s*:\s*"Authentication required"|"invalidation"/i.test(body)) {
-                        markAuthInvalid('auth_403');
+                      if (isLikelyAuth403Body(ct, body)) {
+                        markAuthInvalid(reqPath === '/api/auth/check' ? 'auth_check_403' : 'auth_403');
+                      } else if (reqPath === '/api/auth/check') {
+                        markAuthProxyError('auth_check_403_waf');
                       }
                     }).catch(() => {});
+                  } else if (
+                    reqPath === '/api/auth/check' ||
+                    reqPath === '/api/client-version' ||
+                    reqPath === '/api/profile' ||
+                    reqPath.startsWith('/api/chat') ||
+                    reqPath.startsWith('/api/messages')
+                  ) {
+                    markAuthProxyError('http_403_waf');
                   }
                 } else if (
                   res.ok &&
@@ -2347,7 +2416,10 @@ pub(super) const IDENTITY_PROBE_JS: &str = r#"(() => {
         if (ac.status === 'invalid') {
           return makeLoggedOut(true);
         }
-        return makePageError(isDegradedMuseSettings ? '登录态异常，请退出或清理重登' : '页面出错，请检查代理或清理重登');
+        if (ac.status === 'proxy_error') {
+          return makePageError('proxy:代理或风控拦截 (HTTP 403)，请更换代理后刷新');
+        }
+        return makePageError(isDegradedMuseSettings ? '登录态异常，请退出或清理重登' : '页面出错，请检查代理或刷新重试');
       }
       if (!/^\/(settings|profile|account)\b/.test(path) && (!ac || ac.status !== 'ok')) {
         return makeLoading();
@@ -3013,6 +3085,8 @@ pub(super) const IDENTITY_PROBE_JS: &str = r#"(() => {
       }
     }
     const displayName = (window.__maamApiName || window.__maamNextFName || '').trim();
+    const videoLimitHit = (location.hostname || '').endsWith('muse.ai') &&
+      /你已达到每周视频生成数量上限|立即升级即可创建更多视频|reached your weekly video generation limit|weekly video generation limit/i.test(getBodyText());
     return JSON.stringify({
       auth: true,
       loggedOut: false,
@@ -3025,7 +3099,8 @@ pub(super) const IDENTITY_PROBE_JS: &str = r#"(() => {
       quotaText: quota.text || '',
       quotaPct: quota.pct,
       quotaDetail: quota.detail || null,
-      pendingHotkey
+      pendingHotkey,
+      videoLimitHit
     });
   } catch (_) {
     return JSON.stringify({ auth: false, loggedOut: false, staleSession: false, pageError: '', typed: '', email: '', displayName: '', avatar: '', quotaText: '', quotaPct: null, quotaDetail: null, pendingHotkey: null });

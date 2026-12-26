@@ -12574,7 +12574,7 @@ body.wx-col-resizing * {
   --lg-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
 
   --glass-surface: rgba(255, 255, 255, 0.55);
-  --glass-surface-strong: rgba(255, 255, 255, 0.72);
+  --glass-surface-strong: rgba(255, 255, 255, 0.96);
   --glass-border: rgba(255, 255, 255, 0.7);
   --glass-inner-border: rgba(15, 23, 42, 0.08);
   --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.9);
@@ -12590,7 +12590,7 @@ body.wx-col-resizing * {
 
 :root[data-theme="dark"] {
   --glass-surface: rgba(255, 255, 255, 0.045);
-  --glass-surface-strong: rgba(22, 27, 42, 0.82);
+  --glass-surface-strong: rgba(22, 27, 42, 0.96);
   --glass-border: rgba(255, 255, 255, 0.09);
   --glass-inner-border: rgba(255, 255, 255, 0.08);
   --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.10);

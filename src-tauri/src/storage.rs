@@ -693,6 +693,10 @@ pub struct LocalGatewayPool {
   pub account_keys: Vec<String>,
 }
 
+fn default_gateway_error_cooldown_secs() -> u64 {
+  60
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LocalGatewayConfig {
@@ -705,6 +709,12 @@ pub struct LocalGatewayConfig {
   #[serde(default)]
   pub api_key: String,
   #[serde(default)]
+  pub media_enabled: bool,
+  #[serde(default)]
+  pub min_account_interval_secs: u64,
+  #[serde(default = "default_gateway_error_cooldown_secs")]
+  pub error_cooldown_secs: u64,
+  #[serde(default)]
   pub pools: Vec<LocalGatewayPool>,
 }
 
@@ -715,6 +725,9 @@ impl Default for LocalGatewayConfig {
       port: default_local_gateway_port(),
       allow_lan: false,
       api_key: String::new(),
+      media_enabled: false,
+      min_account_interval_secs: 0,
+      error_cooldown_secs: default_gateway_error_cooldown_secs(),
       pools: Vec::new(),
     }
   }
@@ -729,6 +742,14 @@ pub struct LocalGatewayStatus {
   pub port: u16,
   pub allow_lan: bool,
   pub api_key: String,
+  #[serde(default)]
+  pub media_enabled: bool,
+  #[serde(default)]
+  pub min_account_interval_secs: u64,
+  #[serde(default = "default_gateway_error_cooldown_secs")]
+  pub error_cooldown_secs: u64,
+  #[serde(default)]
+  pub cooling_accounts: usize,
   pub base_url: String,
   #[serde(default)]
   pub lan_urls: Vec<String>,
@@ -867,6 +888,18 @@ pub struct BatchImportAccountsResult {
   pub results: Vec<BatchImportAccountItemResult>,
 }
 
+fn default_muse_video_switch_scope() -> String {
+  "same_group".to_string()
+}
+
+fn default_muse_video_cooldown_hours() -> u16 {
+  24
+}
+
+fn default_muse_video_max_switches() -> u8 {
+  3
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
@@ -884,6 +917,8 @@ pub struct AppSettings {
   pub auto_approve: bool,
   #[serde(default)]
   pub isolate_same_proxy_keep_alive: bool,
+  #[serde(default = "default_true")]
+  pub shared_ip_warning_enabled: bool,
   #[serde(default = "default_max_warm_desktop_views")]
   pub max_warm_desktop_views: u8,
   #[serde(default = "default_idle_reclaim_mins")]
@@ -936,6 +971,18 @@ pub struct AppSettings {
   pub translation_secondary_lang: String,
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   pub translation_muse_uuids: Vec<String>,
+  #[serde(default)]
+  pub muse_video_auto_switch_enabled: bool,
+  #[serde(default = "default_muse_video_switch_scope")]
+  pub muse_video_switch_scope: String,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub muse_video_switch_group: Option<String>,
+  #[serde(default = "default_muse_video_cooldown_hours")]
+  pub muse_video_cooldown_hours: u16,
+  #[serde(default = "default_muse_video_max_switches")]
+  pub muse_video_max_switches: u8,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub user_avatar_url: Option<String>,
 }
 
 impl Default for AppSettings {
@@ -948,6 +995,7 @@ impl Default for AppSettings {
       download_directory: None,
       auto_approve: false,
       isolate_same_proxy_keep_alive: false,
+      shared_ip_warning_enabled: true,
       max_warm_desktop_views: default_max_warm_desktop_views(),
       idle_reclaim_mins: default_idle_reclaim_mins(),
       background_suspend_secs: default_background_suspend_secs(),
@@ -974,6 +1022,12 @@ impl Default for AppSettings {
       translation_target_lang: default_translation_target_lang(),
       translation_secondary_lang: default_translation_secondary_lang(),
       translation_muse_uuids: Vec::new(),
+      muse_video_auto_switch_enabled: false,
+      muse_video_switch_scope: default_muse_video_switch_scope(),
+      muse_video_switch_group: None,
+      muse_video_cooldown_hours: default_muse_video_cooldown_hours(),
+      muse_video_max_switches: default_muse_video_max_switches(),
+      user_avatar_url: None,
     }
   }
 }
@@ -1079,12 +1133,48 @@ pub struct CueAgentProfile {
   pub role_prompt: Option<String>,
 }
 
+pub fn normalize_account_email(raw: &str) -> Option<String> {
+  let trimmed = raw.trim();
+  if trimmed.is_empty() || trimmed.len() > 120 || trimmed.chars().any(char::is_whitespace) {
+    return None;
+  }
+  let (local, domain) = trimmed.split_once('@')?;
+  if local.is_empty()
+    || domain.is_empty()
+    || domain.contains('@')
+    || !domain.contains('.')
+    || domain.starts_with('.')
+    || domain.ends_with('.')
+  {
+    return None;
+  }
+  Some(trimmed.to_string())
+}
+
+pub fn normalize_account_group_name(raw: &str) -> Option<String> {
+  let collapsed = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+  if collapsed.is_empty() {
+    return None;
+  }
+  let capped: String = collapsed.chars().take(32).collect();
+  let trimmed = capped.trim();
+  if trimmed.is_empty() {
+    None
+  } else {
+    Some(trimmed.to_string())
+  }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AccountRecord {
   pub provider_id: ProviderId,
   pub uuid: String,
   pub alias: String,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub account_email: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub group_name: Option<String>,
   pub created_at_ms: u64,
   #[serde(default)]
   pub auto_alias: bool,
@@ -1092,6 +1182,10 @@ pub struct AccountRecord {
   pub proxy_url: Option<String>,
   #[serde(default)]
   pub proxy_via_relay: bool,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub proxy_relay_url: Option<String>,
+  #[serde(default)]
+  pub proxy_skip_system_proxy: bool,
   #[serde(default)]
   pub proxy_pool_id: Option<String>,
   #[serde(default)]
@@ -1124,6 +1218,8 @@ pub struct AccountRecord {
   pub cue_agents: Vec<CueAgentProfile>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub active_cue_agent_uid: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub video_quota_cooldown_until_ms: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1159,6 +1255,14 @@ pub struct GroupSharedSkill {
   pub enabled: bool,
 }
 
+pub fn normalize_muse_session_mode(raw: Option<&str>) -> Option<String> {
+  match raw.map(str::trim).map(str::to_ascii_lowercase).as_deref() {
+    Some("main") => Some("main".to_string()),
+    Some("side_chat") => Some("side_chat".to_string()),
+    _ => None,
+  }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GroupMemberRole {
@@ -1171,6 +1275,8 @@ pub struct GroupMemberRole {
   pub work_note: String,
   #[serde(default, skip_serializing_if = "is_zero_u64")]
   pub work_note_updated_at_ms: u64,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub muse_session_mode: Option<String>,
 }
 
 fn is_zero_u64(v: &u64) -> bool {
@@ -1382,6 +1488,33 @@ pub struct ExternalAgentRecord {
   pub host_device_id: Option<String>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub host_device_name: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub avatar_url: Option<String>,
+}
+
+pub fn sanitize_custom_avatar_url(raw: Option<&str>) -> Result<Option<String>, String> {
+  let Some(val) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+    return Ok(None);
+  };
+  let lower = val.to_ascii_lowercase();
+  if lower.starts_with("data:image/") {
+    let allowed = lower.starts_with("data:image/png;base64,")
+      || lower.starts_with("data:image/jpeg;base64,")
+      || lower.starts_with("data:image/jpg;base64,")
+      || lower.starts_with("data:image/webp;base64,")
+      || lower.starts_with("data:image/gif;base64,");
+    if !allowed {
+      return Err("头像仅支持 PNG / JPEG / WebP / GIF 格式".to_string());
+    }
+    if val.len() > 260_000 {
+      return Err("头像图片过大，请选择更小的图片".to_string());
+    }
+    return Ok(Some(val.to_string()));
+  }
+  if lower.starts_with("https://") && val.len() <= 512 && !val.contains(char::is_whitespace) {
+    return Ok(Some(val.to_string()));
+  }
+  Err("头像仅支持本地图片上传或 HTTPS 图片链接".to_string())
 }
 
 impl ExternalAgentRecord {
@@ -1581,6 +1714,8 @@ pub struct GroupReplyTask {
   pub worker_label: Option<(String, String)>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub task_card_id: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub source_msg_id: Option<String>,
 }
 
 impl GroupReplyTask {
@@ -1600,6 +1735,7 @@ impl GroupReplyTask {
       has_dispatch: false,
       worker_label: None,
       task_card_id: None,
+      source_msg_id: None,
     }
   }
 }
@@ -1680,6 +1816,22 @@ pub struct GroupChatRecord {
   pub relay_templates: Vec<GroupRelayTemplate>,
   #[serde(default)]
   pub automation: GroupAutomationConfig,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub muse_session_mode: Option<String>,
+}
+
+impl GroupChatRecord {
+  pub fn effective_muse_session_mode(&self, member: &AccountKey) -> &'static str {
+    let member_override = self
+      .member_roles
+      .iter()
+      .find(|r| r.member == *member)
+      .and_then(|r| r.muse_session_mode.as_deref());
+    match member_override.or(self.muse_session_mode.as_deref()) {
+      Some("main") => "main",
+      _ => "side_chat",
+    }
+  }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -2213,7 +2365,7 @@ fn migrate_from_value(root: impl std::borrow::Borrow<Value>) -> Result<(Accounts
         .or_else(|| item_obj.get("auth_state"))
         .and_then(|v| serde_json::from_value::<AuthState>(v.clone()).ok())
         .unwrap_or_default();
-      let mut quota_detail = item_obj
+      let quota_detail = item_obj
         .get("quotaDetail")
         .or_else(|| item_obj.get("quota_detail"))
         .and_then(|v| serde_json::from_value::<QuotaDetail>(v.clone()).ok())
@@ -2255,9 +2407,6 @@ fn migrate_from_value(root: impl std::borrow::Borrow<Value>) -> Result<(Accounts
         cookie_session_only = false;
       }
       if auth_state == AuthState::LoggedOut {
-        quota_detail = None;
-        quota_text = None;
-        quota_percent = None;
         cookie_expires_at_ms = None;
         cookie_session_only = false;
       }
@@ -2296,6 +2445,26 @@ fn migrate_from_value(root: impl std::borrow::Borrow<Value>) -> Result<(Accounts
       } else {
         false
       };
+      let proxy_relay_url = if proxy_pool_id.is_none() && proxy_url.is_some() && proxy_via_relay {
+        item_obj
+          .get("proxyRelayUrl")
+          .or_else(|| item_obj.get("proxy_relay_url"))
+          .and_then(|v| v.as_str())
+          .map(str::trim)
+          .filter(|s| !s.is_empty())
+          .map(ToString::to_string)
+      } else {
+        None
+      };
+      let proxy_skip_system_proxy = if proxy_pool_id.is_none() && proxy_url.is_some() && !proxy_via_relay {
+        item_obj
+          .get("proxySkipSystemProxy")
+          .or_else(|| item_obj.get("proxy_skip_system_proxy"))
+          .and_then(|v| v.as_bool())
+          .unwrap_or(false)
+      } else {
+        false
+      };
       let cue_agents = item_obj
         .get("cueAgents")
         .or_else(|| item_obj.get("cue_agents"))
@@ -2313,15 +2482,35 @@ fn migrate_from_value(root: impl std::borrow::Borrow<Value>) -> Result<(Accounts
         .or_else(|| item_obj.get("auth_updated_at_ms"))
         .and_then(|v| v.as_u64())
         .unwrap_or(0);
+      let account_email = item_obj
+        .get("accountEmail")
+        .or_else(|| item_obj.get("account_email"))
+        .and_then(|v| v.as_str())
+        .and_then(normalize_account_email)
+        .or_else(|| normalize_account_email(&alias));
+      let group_name = item_obj
+        .get("groupName")
+        .or_else(|| item_obj.get("group_name"))
+        .and_then(|v| v.as_str())
+        .and_then(normalize_account_group_name);
+      let video_quota_cooldown_until_ms = item_obj
+        .get("videoQuotaCooldownUntilMs")
+        .or_else(|| item_obj.get("video_quota_cooldown_until_ms"))
+        .and_then(|v| v.as_u64())
+        .filter(|&v| v > 0);
 
       accounts.push(AccountRecord {
         provider_id,
         uuid,
         alias,
+        account_email,
+        group_name,
         created_at_ms,
         auto_alias,
         proxy_url,
         proxy_via_relay,
+        proxy_relay_url,
+        proxy_skip_system_proxy,
         proxy_pool_id,
         proxy_pool_node_id,
         proxy_session_nonce,
@@ -2338,6 +2527,7 @@ fn migrate_from_value(root: impl std::borrow::Borrow<Value>) -> Result<(Accounts
         lightweight_chat,
         cue_agents,
         active_cue_agent_uid,
+        video_quota_cooldown_until_ms,
       });
     }
   }
@@ -2415,6 +2605,13 @@ fn migrate_from_value(root: impl std::borrow::Borrow<Value>) -> Result<(Accounts
       .and_then(|v| v.as_bool())
     {
       settings.isolate_same_proxy_keep_alive = isolate;
+    }
+    if let Some(shared_ip_warn) = settings_obj
+      .get("sharedIpWarningEnabled")
+      .or_else(|| settings_obj.get("shared_ip_warning_enabled"))
+      .and_then(|v| v.as_bool())
+    {
+      settings.shared_ip_warning_enabled = shared_ip_warn;
     }
     if let Some(max_warm) = settings_obj
       .get("maxWarmDesktopViews")
@@ -2839,6 +3036,8 @@ fn migrate_from_value(root: impl std::borrow::Borrow<Value>) -> Result<(Accounts
           parsed_gw.port = default_local_gateway_port();
         }
         parsed_gw.api_key = parsed_gw.api_key.trim().to_string();
+        parsed_gw.min_account_interval_secs = parsed_gw.min_account_interval_secs.min(600);
+        parsed_gw.error_cooldown_secs = parsed_gw.error_cooldown_secs.clamp(5, 3600);
         let mut seen_pool_ids = HashSet::new();
         parsed_gw.pools.retain_mut(|pool| {
           pool.id = pool.id.trim().to_string();
@@ -3029,6 +3228,11 @@ fn migrate_from_value(root: impl std::borrow::Borrow<Value>) -> Result<(Accounts
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(ToString::to_string);
+      let avatar_url = ext_obj
+        .get("avatarUrl")
+        .or_else(|| ext_obj.get("avatar_url"))
+        .and_then(|v| v.as_str())
+        .and_then(|s| sanitize_custom_avatar_url(Some(s)).ok().flatten());
       external_agents.push(ExternalAgentRecord {
         id: ext_id,
         kind,
@@ -3045,6 +3249,7 @@ fn migrate_from_value(root: impl std::borrow::Borrow<Value>) -> Result<(Accounts
         enable_computer_use,
         host_device_id,
         host_device_name,
+        avatar_url,
       });
     }
   }
@@ -3401,13 +3606,28 @@ fn migrate_from_value(root: impl std::borrow::Borrow<Value>) -> Result<(Accounts
             .or_else(|| r_obj.get("work_note_updated_at_ms"))
             .and_then(|v| v.as_u64())
             .unwrap_or(0);
-          if !role_str.is_empty() || cue_agent_uid.is_some() || !work_note.is_empty() {
+          let muse_session_mode = if m_key.provider_id.is_muse() {
+            normalize_muse_session_mode(
+              r_obj
+                .get("museSessionMode")
+                .or_else(|| r_obj.get("muse_session_mode"))
+                .and_then(|v| v.as_str()),
+            )
+          } else {
+            None
+          };
+          if !role_str.is_empty()
+            || cue_agent_uid.is_some()
+            || !work_note.is_empty()
+            || muse_session_mode.is_some()
+          {
             member_roles.push(GroupMemberRole {
               member: m_key,
               role: role_str,
               cue_agent_uid,
               work_note,
               work_note_updated_at_ms,
+              muse_session_mode,
             });
           }
         }
@@ -3525,6 +3745,12 @@ fn migrate_from_value(root: impl std::borrow::Borrow<Value>) -> Result<(Accounts
         .get("automation")
         .and_then(|v| serde_json::from_value::<GroupAutomationConfig>(v.clone()).ok())
         .unwrap_or_default();
+      let muse_session_mode = normalize_muse_session_mode(
+        item_obj
+          .get("museSessionMode")
+          .or_else(|| item_obj.get("muse_session_mode"))
+          .and_then(|v| v.as_str()),
+      );
 
       group_chats.push(GroupChatRecord {
         id,
@@ -3545,6 +3771,7 @@ fn migrate_from_value(root: impl std::borrow::Borrow<Value>) -> Result<(Accounts
         task_cards,
         relay_templates,
         automation,
+        muse_session_mode,
       });
     }
   }
@@ -3795,7 +4022,11 @@ fn validate_legacy_counts(raw: &Value, store: &AccountsStoreFile) -> Result<(), 
 }
 
 pub fn load_or_migrate_store(path: &Path) -> LoadedAccountsStore {
-  let (storage, mut store, mut startup_notice) = AccountStorage::open(path);
+  let (mut storage, mut store, mut startup_notice) = AccountStorage::open(path);
+  let mut need_save = crate::self_hosted_sync::migrate_legacy_official_server_urls(&mut store);
+  if need_save {
+    let _ = storage.save(&mut store, MessageWrites::Unchanged);
+  }
   let conflicts = detect_conflicts(&store.accounts);
   if !conflicts.is_empty() {
     store.last_committed = None;
@@ -3999,6 +4230,8 @@ mod tests {
           "uuid": "00000000-0000-4000-8000-000000000023",
           "alias": "logged_out_cleared",
           "authState": "logged_out",
+          "quotaText": "已使用 7%",
+          "quotaPercent": 93,
           "cookieExpiresAtMs": 1800000000000u64,
           "cookieSessionOnly": true
         }
@@ -4013,6 +4246,8 @@ mod tests {
     assert!(store.accounts[1].cookie_session_only);
     assert_eq!(store.accounts[2].cookie_expires_at_ms, None);
     assert!(!store.accounts[2].cookie_session_only);
+    assert_eq!(store.accounts[2].quota_text.as_deref(), Some("已使用 7%"));
+    assert_eq!(store.accounts[2].quota_percent, Some(93));
   }
 
   #[test]
@@ -4706,4 +4941,40 @@ mod tests {
     assert_eq!(gw.pools[0].model_alias, "muse-pool");
     assert_eq!(gw.pools[0].account_keys.len(), 1);
   }
+
+  #[test]
+  fn normalize_and_migrate_account_group_name() {
+    use super::normalize_account_group_name;
+    assert_eq!(normalize_account_group_name("   "), None);
+    assert_eq!(
+      normalize_account_group_name("  工作   主力号  "),
+      Some("工作 主力号".to_string())
+    );
+    let long = "甲".repeat(40);
+    assert_eq!(
+      normalize_account_group_name(&long).map(|s| s.chars().count()),
+      Some(32)
+    );
+    let val = serde_json::json!({
+      "version": STORE_VERSION,
+      "accounts": [
+        {
+          "providerId": "muse",
+          "uuid": "11111111-1111-4111-8111-111111111111",
+          "alias": "A1",
+          "groupName": "  客户端   A  "
+        },
+        {
+          "providerId": "muse",
+          "uuid": "22222222-2222-4222-8222-222222222222",
+          "alias": "A2",
+          "group_name": "   "
+        }
+      ]
+    });
+    let (store, _) = migrate_from_value(val).expect("migrate groupName");
+    assert_eq!(store.accounts[0].group_name.as_deref(), Some("客户端 A"));
+    assert_eq!(store.accounts[1].group_name, None);
+  }
+
 }

@@ -531,6 +531,7 @@ impl SessionManager {
         task_cards: Vec::new(),
         relay_templates: Vec::new(),
         automation: Default::default(),
+        muse_session_mode: None,
       };
       let new_id = record.id.clone();
       let group_payload = Self::group_metadata_event_payload(&record);
@@ -656,6 +657,7 @@ impl SessionManager {
     shared_context: String,
     shared_skills: Vec<GroupSharedSkill>,
     member_roles: Vec<GroupMemberRole>,
+    muse_session_mode: Option<String>,
   ) -> Result<ManagerSnapshot, String> {
     let clean_context: String = shared_context.trim().chars().take(8000).collect();
 
@@ -697,6 +699,7 @@ impl SessionManager {
     let prev_ctx = locked.store.group_chats[idx].shared_context.clone();
     let prev_skills = locked.store.group_chats[idx].shared_skills.clone();
     let prev_roles = locked.store.group_chats[idx].member_roles.clone();
+    let prev_muse_mode = locked.store.group_chats[idx].muse_session_mode.clone();
 
     let role_update_ts = now_ms();
     let mut clean_roles: Vec<GroupMemberRole> = Vec::new();
@@ -712,7 +715,15 @@ impl SessionManager {
         .filter(|s| !s.is_empty())
         .map(ToString::to_string);
       let work_note: String = mr.work_note.trim().chars().take(4000).collect();
-      if (role_str.is_empty() && cue_agent_uid.is_none() && work_note.is_empty())
+      let member_muse_mode = if key.provider_id.is_muse() {
+        crate::storage::normalize_muse_session_mode(mr.muse_session_mode.as_deref())
+      } else {
+        None
+      };
+      if (role_str.is_empty()
+        && cue_agent_uid.is_none()
+        && work_note.is_empty()
+        && member_muse_mode.is_none())
         || !members.contains(&key)
         || clean_roles.iter().any(|existing| existing.member == key)
       {
@@ -732,6 +743,7 @@ impl SessionManager {
         cue_agent_uid,
         work_note,
         work_note_updated_at_ms,
+        muse_session_mode: member_muse_mode,
       });
     }
     let mut changed_cue_role_members: HashSet<(ProviderId, String)> = HashSet::new();
@@ -747,6 +759,10 @@ impl SessionManager {
     locked.store.group_chats[idx].shared_context = clean_context;
     locked.store.group_chats[idx].shared_skills = clean_skills;
     locked.store.group_chats[idx].member_roles = clean_roles;
+    if muse_session_mode.is_some() {
+      locked.store.group_chats[idx].muse_session_mode =
+        crate::storage::normalize_muse_session_mode(muse_session_mode.as_deref());
+    }
     if !changed_cue_role_members.is_empty() {
       locked.store.group_chats[idx].thread_bindings.retain(|tb| {
         !changed_cue_role_members.contains(&(tb.member.provider_id.clone(), tb.member.uuid.clone()))
@@ -756,6 +772,7 @@ impl SessionManager {
       locked.store.group_chats[idx].shared_context = prev_ctx;
       locked.store.group_chats[idx].shared_skills = prev_skills;
       locked.store.group_chats[idx].member_roles = prev_roles;
+      locked.store.group_chats[idx].muse_session_mode = prev_muse_mode;
       return Err(err);
     }
 
@@ -1124,6 +1141,7 @@ impl SessionManager {
     provider_preset: Option<String>,
     supports_vision: Option<bool>,
     enable_computer_use: Option<bool>,
+    avatar_url: Option<String>,
   ) -> Result<ManagerSnapshot, String> {
     let mut locked = self.inner.lock().await;
     let existing_pos = id
@@ -1145,6 +1163,7 @@ impl SessionManager {
       provider_preset.as_deref().unwrap_or(""),
       supports_vision.unwrap_or(false),
       enable_computer_use.unwrap_or(false),
+      avatar_url.as_deref(),
       created_at,
     )?;
 
@@ -1926,7 +1945,7 @@ impl SessionManager {
             locked.store.group_chats[g_idx]
               .messages
               .iter()
-              .any(|m| m.id == *rid && !m.content.trim().is_empty())
+              .any(|m| m.id == *rid && (!m.content.trim().is_empty() || !m.media.is_empty()))
           })
           .map(ToString::to_string);
         let user_id = Uuid::new_v4().hyphenated().to_string();
@@ -2387,8 +2406,7 @@ impl SessionManager {
 
     if let Some((next_key, snap)) = failover_snap {
       self.emit_snapshot(app, &snap);
-      if let Some(reply) = self
-        .run_group_member_turn(
+      if let Some(reply) = Box::pin(self.run_group_member_turn(
           app,
           group_id,
           &next_key,
@@ -2399,7 +2417,7 @@ impl SessionManager {
           fallback_stage_instruction,
           attachment,
           hop_depth,
-        )
+        ))
         .await
       {
         let mut locked = self.inner.lock().await;
@@ -2474,11 +2492,44 @@ impl SessionManager {
       }));
       next += 1;
     }
-    Some(replies.into_iter()
-      .filter(|reply| reply.status == GroupReplyStatus::Done && !reply.content.trim().is_empty())
-      .map(|reply| reply.content.as_str())
-      .collect::<Vec<_>>()
-      .join("\n\n"))
+    let mut media_names: Vec<String> = Vec::new();
+    let mut text_parts: Vec<&str> = Vec::new();
+    for reply in replies {
+      if reply.status != GroupReplyStatus::Done {
+        continue;
+      }
+      if !reply.content.trim().is_empty() {
+        text_parts.push(reply.content.as_str());
+      }
+      for m in &reply.media {
+        if m.local_path.as_deref().is_some_and(|s| !s.trim().is_empty())
+          || m.name.as_deref().is_some_and(|s| !s.trim().is_empty())
+        {
+          let label = m
+            .name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .or_else(|| m.local_path.as_deref().map(str::trim).filter(|s| !s.is_empty()))
+            .unwrap_or("attachment");
+          let tagged = format!("{label} ({})", m.kind);
+          if !media_names.contains(&tagged) {
+            media_names.push(tagged);
+          }
+        }
+      }
+    }
+    let mut joined = text_parts.join("\n\n");
+    if !media_names.is_empty() {
+      let note = format!("[已附带产出文件: {}]", media_names.join(", "));
+      if joined.is_empty() {
+        joined = note;
+      } else {
+        joined.push_str("\n\n");
+        joined.push_str(&note);
+      }
+    }
+    Some(joined)
   }
 
   pub(super) fn commander_worker_results(
@@ -3030,15 +3081,21 @@ impl SessionManager {
         .and_then(|group| {
           let message = group.messages.iter().find(|m| m.id == msg_id && m.role == "assistant")?;
           let member_key = message.sender.clone()?;
-          if !member_key.provider_id.is_muse() {
+          if !member_key.provider_id.is_muse() && !member_key.provider_id.is_xiaodou() {
             return None;
           }
           let previous_status = message.status;
-          let bound_url = group
-            .thread_bindings
-            .iter()
-            .find(|tb| tb.member == member_key)
-            .map(|tb| tb.thread_url.clone());
+          let bound_url = if member_key.provider_id.is_muse()
+            && group.effective_muse_session_mode(&member_key) == "main"
+          {
+            None
+          } else {
+            group
+              .thread_bindings
+              .iter()
+              .find(|tb| tb.member == member_key)
+              .map(|tb| tb.thread_url.clone())
+          };
           Some((member_key, previous_status, bound_url))
         });
       if let Some((member_key, previous_status, bound_url)) = candidate {
@@ -3077,23 +3134,44 @@ impl SessionManager {
         .try_lock()
         .map_err(|_| "该成员正在处理其他任务，请稍后再同步".to_string())?;
       let base_key = base_account_key(&member_key);
-      let cookie_header = self
-        .read_protocol_cookie_header_for_key(app, &base_key)
-        .await
-        .unwrap_or_default();
+      let is_xiaodou = member_key.provider_id.is_xiaodou();
+      let cookie_header = if is_xiaodou {
+        self
+          .read_xiaodou_cookie_header_for_key(app, &base_key)
+          .await
+          .unwrap_or_default()
+      } else {
+        self
+          .read_protocol_cookie_header_for_key(app, &base_key)
+          .await
+          .unwrap_or_default()
+      };
       if cookie_header.trim().is_empty() {
-        return Err("未读取到 Muse 登录 Cookie，请先检查账号登录状态".to_string());
+        return Err(if is_xiaodou {
+          "未读取到小豆登录 Cookie，请先检查账号登录状态".to_string()
+        } else {
+          "未读取到 Muse 登录 Cookie，请先检查账号登录状态".to_string()
+        });
       }
-      let session_id = bound_url
-        .as_deref()
-        .and_then(crate::protocol_muse::parse_muse_session_id_from_thread_url);
-      match crate::protocol_muse::sync_session_reply_or_approval(
-        proxy_url.as_ref(),
-        &cookie_header,
-        session_id.as_deref(),
-      )
-      .await
-      {
+      let outcome = if is_xiaodou {
+        crate::protocol_xiaodou::fetch_latest_reply_for_thread(
+          proxy_url.as_ref(),
+          &cookie_header,
+          bound_url.as_deref(),
+        )
+        .await
+      } else {
+        let session_id = bound_url
+          .as_deref()
+          .and_then(crate::protocol_muse::parse_muse_session_id_from_thread_url);
+        crate::protocol_muse::sync_session_reply_or_approval(
+          proxy_url.as_ref(),
+          &cookie_header,
+          session_id.as_deref(),
+        )
+        .await
+      };
+      match outcome {
         crate::protocol_client::ProtocolOutcome::NeedsApproval {
           thread_url,
           approval,
@@ -4240,7 +4318,7 @@ impl SessionManager {
       .and_then(|um| um.reply_to_id.as_deref())
       .and_then(|rid| group.messages[..cutoff].iter().find(|m| m.id == rid));
     let quoted_block = quoted_msg_opt.and_then(|qm| {
-      let text = if qm.role == "user" {
+      let mut text_opt = if qm.role == "user" {
         let stripped = Self::strip_routing_mentions(&qm.content, &member_pairs);
         let trimmed = stripped.trim();
         if trimmed.is_empty() {
@@ -4250,7 +4328,29 @@ impl SessionManager {
         }
       } else {
         Self::sanitize_history_assistant_text_with_limit(&qm.content, 2000)
-      }?;
+      };
+      if !qm.media.is_empty() {
+        let media_summary = qm
+          .media
+          .iter()
+          .map(|m| {
+            let lbl = m
+              .name
+              .as_deref()
+              .map(str::trim)
+              .filter(|s| !s.is_empty())
+              .unwrap_or("attachment");
+            format!("{lbl} ({})", m.kind)
+          })
+          .collect::<Vec<_>>()
+          .join(", ");
+        let media_note = format!("[附带媒体: {media_summary}]");
+        text_opt = Some(match text_opt {
+          Some(existing) if !existing.trim().is_empty() => format!("{existing}\n{media_note}"),
+          _ => media_note,
+        });
+      }
+      let text = text_opt?;
       let speaker = if qm.role == "user" {
         "用户".to_string()
       } else {
@@ -4307,10 +4407,32 @@ impl SessionManager {
               && m.id != msg_id
               && m.status == GroupReplyStatus::Done
               && m.sender.as_ref().is_some_and(|s| s == mk)
-              && !m.content.trim().is_empty()
+              && (!m.content.trim().is_empty() || !m.media.is_empty())
           })
         {
-          if let Some(full_text) = Self::sanitize_history_assistant_text_with_limit(&latest.content, 2000) {
+          let mut block_text = Self::sanitize_history_assistant_text_with_limit(&latest.content, 2000);
+          if !latest.media.is_empty() {
+            let media_summary = latest
+              .media
+              .iter()
+              .map(|m| {
+                let lbl = m
+                  .name
+                  .as_deref()
+                  .map(str::trim)
+                  .filter(|s| !s.is_empty())
+                  .unwrap_or("attachment");
+                format!("{lbl} ({})", m.kind)
+              })
+              .collect::<Vec<_>>()
+              .join(", ");
+            let media_note = format!("[产出媒体: {media_summary}]");
+            block_text = Some(match block_text {
+              Some(existing) if !existing.trim().is_empty() => format!("{existing}\n{media_note}"),
+              _ => media_note,
+            });
+          }
+          if let Some(full_text) = block_text {
             seen_speakers.insert(base_mk);
             mentioned_msg_ids.insert(latest.id.clone());
             mentioned_blocks.push(if is_hark {

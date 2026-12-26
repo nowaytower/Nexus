@@ -136,6 +136,9 @@ impl SessionManager {
     if !is_http_url(url) || url.len() > 2048 {
       return Ok(());
     }
+    // Muse 头像地址按状态分文件，下载前统一归一成 idle 静态头像地址。
+    let normalized_url = Self::normalize_muse_avatar_source_url(url);
+    let url = normalized_url.as_str();
     let (proxy, referer) = {
       let locked = self.inner.lock().await;
       let Some(account) = locked
@@ -146,7 +149,12 @@ impl SessionManager {
       else {
         return Ok(());
       };
-      let same_source = account.avatar_source_url.as_deref() == Some(url)
+      let same_source = account
+        .avatar_source_url
+        .as_deref()
+        .map(Self::normalize_muse_avatar_source_url)
+        .as_deref()
+        == Some(url)
         || account.avatar_url.as_deref() == Some(url);
       if !same_source {
         return Ok(());
@@ -219,7 +227,12 @@ impl SessionManager {
       else {
         return Ok(());
       };
-      let same_source = account.avatar_source_url.as_deref() == Some(url)
+      let same_source = account
+        .avatar_source_url
+        .as_deref()
+        .map(Self::normalize_muse_avatar_source_url)
+        .as_deref()
+        == Some(url)
         || account.avatar_url.as_deref() == Some(url);
       if !same_source {
         return Ok(());

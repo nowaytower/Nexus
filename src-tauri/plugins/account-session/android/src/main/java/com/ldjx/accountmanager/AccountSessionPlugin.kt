@@ -9,6 +9,10 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.Uri
 import android.net.http.SslError
 import android.os.Build
@@ -17,6 +21,8 @@ import android.os.PersistableBundle
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.KeyEvent
+import android.view.View
+import android.view.WindowManager
 import android.webkit.ClientCertRequest
 import android.webkit.HttpAuthHandler
 import android.webkit.RenderProcessGoneDetail
@@ -35,7 +41,10 @@ import androidx.browser.customtabs.CustomTabsClient
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.webkit.ProfileStore
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
@@ -219,6 +228,67 @@ class DownloadApkArgs {
     var userAgent: String = ""
 }
 
+internal object ExternalBrowserLauncher {
+    private val INTERNAL_HOSTS = setOf(
+        "tauri.localhost",
+        "hotdist.localhost",
+        "musespace.localhost",
+        "ipc.localhost",
+        "localhost",
+        "127.0.0.1",
+        "[::1]",
+    )
+
+    fun isExternalHttpUrl(rawUrl: String): Boolean {
+        val uri = runCatching { Uri.parse(rawUrl.trim()) }.getOrNull() ?: return false
+        val scheme = uri.scheme?.lowercase() ?: return false
+        if (scheme != "http" && scheme != "https") return false
+        if (!uri.userInfo.isNullOrEmpty()) return false
+        val host = uri.host?.lowercase()?.trimEnd('.') ?: return false
+        return host !in INTERNAL_HOSTS
+    }
+
+    fun open(context: Context, rawUrl: String): Result<Unit> {
+        val cleaned = rawUrl.trim()
+        val uri = runCatching { Uri.parse(cleaned) }.getOrNull()
+            ?: return Result.failure(IllegalArgumentException(AccountSessionLanguage.text("无效的外部链接", "Invalid external URL")))
+        val scheme = uri.scheme?.lowercase() ?: ""
+        if (scheme != "http" && scheme != "https") {
+            return Result.failure(IllegalArgumentException(AccountSessionLanguage.text("仅允许打开 http/https 外部链接", "Only http/https external URLs are allowed")))
+        }
+        if (!uri.userInfo.isNullOrEmpty()) {
+            return Result.failure(IllegalArgumentException(AccountSessionLanguage.text("链接不能包含认证信息", "URL must not contain user info")))
+        }
+        val needNewTask = context !is Activity
+        val attempts = listOf(
+            Intent(Intent.ACTION_VIEW, uri).apply {
+                addCategory(Intent.CATEGORY_BROWSABLE)
+                if (needNewTask) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            },
+            Intent(Intent.ACTION_VIEW, uri).apply {
+                if (needNewTask) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            },
+            Intent.createChooser(Intent(Intent.ACTION_VIEW, uri), null).apply {
+                if (needNewTask) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            },
+        )
+        var lastError: Throwable? = null
+        for (intent in attempts) {
+            try {
+                context.startActivity(intent)
+                return Result.success(Unit)
+            } catch (t: Throwable) {
+                lastError = t
+            }
+        }
+        return Result.failure(
+            lastError ?: IllegalStateException(
+                AccountSessionLanguage.text("无法调用系统浏览器打开链接", "Failed to open URL in system browser")
+            )
+        )
+    }
+}
+
 @TauriPlugin
 class AccountSessionPlugin(private val activity: Activity) : Plugin(activity) {
     init {
@@ -236,6 +306,12 @@ class AccountSessionPlugin(private val activity: Activity) : Plugin(activity) {
 
     @Volatile
     private var backCallbackInstalled: Boolean = false
+    private var bypassCallbackRegistered: Boolean = false
+    @Volatile
+    private var lastBypassNetworkHandle: String = "0"
+
+    @Volatile
+    private var lastImeVisible: Boolean? = null
 
     private val localNetPermSeq = AtomicInteger(0)
 
@@ -257,13 +333,38 @@ class AccountSessionPlugin(private val activity: Activity) : Plugin(activity) {
         override fun shouldOverrideUrlLoading(
             view: WebView,
             request: WebResourceRequest,
-        ): Boolean = delegate.shouldOverrideUrlLoading(view, request)
+        ): Boolean {
+            val url = request.url?.toString().orEmpty()
+            if (request.isForMainFrame && ExternalBrowserLauncher.isExternalHttpUrl(url)) {
+                ExternalBrowserLauncher.open(hostActivity, url).onFailure { t ->
+                    Toast.makeText(
+                        hostActivity,
+                        t.message ?: AccountSessionLanguage.text("无法调用系统浏览器打开链接", "Failed to open URL in system browser"),
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+                return true
+            }
+            return delegate.shouldOverrideUrlLoading(view, request)
+        }
 
         @Suppress("DEPRECATION")
         override fun shouldOverrideUrlLoading(
             view: WebView,
             url: String,
-        ): Boolean = delegate.shouldOverrideUrlLoading(view, url)
+        ): Boolean {
+            if (ExternalBrowserLauncher.isExternalHttpUrl(url)) {
+                ExternalBrowserLauncher.open(hostActivity, url).onFailure { t ->
+                    Toast.makeText(
+                        hostActivity,
+                        t.message ?: AccountSessionLanguage.text("无法调用系统浏览器打开链接", "Failed to open URL in system browser"),
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+                return true
+            }
+            return delegate.shouldOverrideUrlLoading(view, url)
+        }
 
         override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
             delegate.onPageStarted(view, url, favicon)
@@ -367,6 +468,7 @@ class AccountSessionPlugin(private val activity: Activity) : Plugin(activity) {
         if (backCallbackInstalled) return
         val compActivity = activity as? ComponentActivity ?: return
         backCallbackInstalled = true
+        registerBypassNetworkCallback(activity.applicationContext)
         activity.runOnUiThread {
             if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -378,6 +480,48 @@ class AccountSessionPlugin(private val activity: Activity) : Plugin(activity) {
                 val existing = WebViewCompat.getWebViewClient(webView)
                 if (existing !is CrashSafeWebViewClient) {
                     webView.webViewClient = CrashSafeWebViewClient(existing, activity)
+                }
+            }
+            runCatching {
+                activity.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+                val contentView = activity.window?.decorView?.findViewById<View>(android.R.id.content)
+                if (contentView != null) {
+                    ViewCompat.setOnApplyWindowInsetsListener(contentView) { v, insets ->
+                        val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+                        val imeVisible = insets.isVisible(WindowInsetsCompat.Type.ime()) && ime.bottom > 0
+                        val padBottom = if (imeVisible) ime.bottom else 0
+                        if (v.paddingBottom != padBottom) {
+                            v.setPadding(v.paddingLeft, v.paddingTop, v.paddingRight, padBottom)
+                        }
+                        if (lastImeVisible != imeVisible) {
+                            lastImeVisible = imeVisible
+                            val jsFlag = if (imeVisible) "true" else "false"
+                            webView.post {
+                                webView.evaluateJavascript(
+                                    "window.__maamSetNativeKbOpen&&window.__maamSetNativeKbOpen($jsFlag);",
+                                    null,
+                                )
+                            }
+                        }
+                        if (imeVisible) {
+                            val nav = insets.getInsets(WindowInsetsCompat.Type.navigationBars())
+                            val sys = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+                            WindowInsetsCompat.Builder(insets)
+                                .setInsets(WindowInsetsCompat.Type.ime(), Insets.NONE)
+                                .setInsets(
+                                    WindowInsetsCompat.Type.navigationBars(),
+                                    Insets.of(nav.left, nav.top, nav.right, 0),
+                                )
+                                .setInsets(
+                                    WindowInsetsCompat.Type.systemBars(),
+                                    Insets.of(sys.left, sys.top, sys.right, 0),
+                                )
+                                .build()
+                        } else {
+                            insets
+                        }
+                    }
+                    ViewCompat.requestApplyInsets(contentView)
                 }
             }
             runCatching {
@@ -861,22 +1005,11 @@ class AccountSessionPlugin(private val activity: Activity) : Plugin(activity) {
     fun openExternalUrl(invoke: Invoke) {
         val args = invoke.parseArgs(OpenExternalUrlArgs::class.java)
         activity.runOnUiThread {
-            try {
-                val uri = Uri.parse(args.url)
-                val scheme = uri.scheme?.lowercase() ?: ""
-                if (scheme != "http" && scheme != "https") {
-                    invoke.reject(AccountSessionLanguage.text("仅允许打开 http/https 外部链接", "Only http/https external URLs are allowed"))
-                    return@runOnUiThread
+            ExternalBrowserLauncher.open(activity, args.url)
+                .onSuccess { invoke.resolve(JSObject()) }
+                .onFailure { t ->
+                    invoke.reject(t.message ?: AccountSessionLanguage.text("无法调用系统浏览器打开链接", "Failed to open URL in system browser"))
                 }
-                val intent = Intent(Intent.ACTION_VIEW, uri).apply {
-                    addCategory(Intent.CATEGORY_BROWSABLE)
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                activity.startActivity(intent)
-                invoke.resolve(JSObject())
-            } catch (t: Throwable) {
-                invoke.reject(t.message ?: AccountSessionLanguage.text("无法调用系统浏览器打开链接", "Failed to open URL in system browser"))
-            }
         }
     }
 
@@ -1376,6 +1509,93 @@ class AccountSessionPlugin(private val activity: Activity) : Plugin(activity) {
                 )
             }
         }
+    }
+
+    private fun resolvePhysicalBypassNetwork(context: Context): JSObject {
+        val result = JSObject().apply {
+            put("vpnActive", false)
+            put("networkHandle", "0")
+            put("interfaceName", "")
+        }
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return result
+        var vpnActive = false
+        var bestNetwork: Network? = null
+        var bestScore = -1
+        var bestIface = ""
+        val networks = runCatching { cm.allNetworks }.getOrNull().orEmpty()
+        for (net in networks) {
+            val caps = runCatching { cm.getNetworkCapabilities(net) }.getOrNull() ?: continue
+            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
+                vpnActive = true
+                continue
+            }
+            if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ||
+                !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+            ) {
+                continue
+            }
+            val validatedBonus = if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) 100 else 0
+            val transportScore = when {
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> 30
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> 25
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> 15
+                else -> 5
+            }
+            val score = validatedBonus + transportScore
+            if (score > bestScore) {
+                bestScore = score
+                bestNetwork = net
+                bestIface = runCatching { cm.getLinkProperties(net)?.interfaceName.orEmpty() }.getOrDefault("")
+            }
+        }
+        val handleStr = if (bestNetwork != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            java.lang.Long.toUnsignedString(bestNetwork.networkHandle)
+        } else {
+            "0"
+        }
+        result.put("vpnActive", vpnActive)
+        result.put("networkHandle", handleStr)
+        result.put("interfaceName", bestIface)
+        return result
+    }
+
+    private fun registerBypassNetworkCallback(context: Context) {
+        if (bypassCallbackRegistered || Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+        bypassCallbackRegistered = true
+        val req = NetworkRequest.Builder()
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+            .build()
+        val notifyUpdate = {
+            runCatching {
+                val info = resolvePhysicalBypassNetwork(context)
+                val nextHandle = info.getString("networkHandle") ?: "0"
+                val vpnActive = info.getBoolean("vpnActive", false)
+                if (nextHandle != lastBypassNetworkHandle) {
+                    lastBypassNetworkHandle = nextHandle
+                    AccountSessionCoordinator.emitBypassNetworkChanged(nextHandle, vpnActive)
+                }
+            }
+        }
+        runCatching {
+            cm.registerNetworkCallback(req, object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) { notifyUpdate() }
+                override fun onLost(network: Network) { notifyUpdate() }
+                override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) { notifyUpdate() }
+            })
+        }
+    }
+
+    @Command
+    fun getBypassNetwork(invoke: Invoke) {
+        runCatching {
+            val info = resolvePhysicalBypassNetwork(activity.applicationContext)
+            lastBypassNetworkHandle = info.getString("networkHandle") ?: "0"
+            info
+        }.onSuccess { invoke.resolve(it) }
+            .onFailure { invoke.reject(it.message ?: "getBypassNetwork failed") }
     }
 
     @Command

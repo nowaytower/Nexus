@@ -256,6 +256,44 @@ pub fn same_server_origin(a: &str, b: &str) -> bool {
     && ua.port_or_known_default() == ub.port_or_known_default()
 }
 
+const LEGACY_OFFICIAL_SERVER_URLS: &[&str] = &["https://ldjx7.dpdns.org"];
+
+pub fn is_legacy_official_server_url(raw: &str) -> bool {
+  LEGACY_OFFICIAL_SERVER_URLS
+    .iter()
+    .any(|legacy| same_server_origin(raw, legacy))
+}
+
+pub fn migrate_legacy_official_server_urls(store: &mut crate::storage::AccountsStoreFile) -> bool {
+  let Some(official) = official_server_url() else {
+    return false;
+  };
+  migrate_legacy_official_server_urls_to(store, &official)
+}
+
+fn migrate_legacy_official_server_urls_to(
+  store: &mut crate::storage::AccountsStoreFile,
+  official: &str,
+) -> bool {
+  let mut changed = false;
+  if !store.cloud_account.server_url.trim().is_empty()
+    && is_legacy_official_server_url(&store.cloud_account.server_url)
+    && !same_server_origin(&store.cloud_account.server_url, official)
+  {
+    store.cloud_account.server_url = official.to_string();
+    changed = true;
+  }
+  if store.settings.webdav.provider == CloudSyncProvider::SelfHosted
+    && !store.settings.webdav.url.trim().is_empty()
+    && is_legacy_official_server_url(&store.settings.webdav.url)
+    && !same_server_origin(&store.settings.webdav.url, official)
+  {
+    store.settings.webdav.url = official.to_string();
+    changed = true;
+  }
+  changed
+}
+
 pub fn normalize_self_hosted_url(raw_url: &str) -> Result<String, String> {
   let clean = normalize_http_sync_url(raw_url, "自建同步服务")?;
   let mut parsed = Url::parse(&clean).map_err(|_| "自建同步服务地址格式无效".to_string())?;
@@ -288,6 +326,7 @@ fn bearer_headers(token: &str, json_body: bool) -> Result<HashMap<String, String
   }
   let mut headers = HashMap::new();
   headers.insert("Authorization".to_string(), format!("Bearer {tok}"));
+  headers.insert("X-App-Version".to_string(), env!("CARGO_PKG_VERSION").to_string());
   if json_body {
     headers.insert(
       "Content-Type".to_string(),
@@ -534,13 +573,19 @@ pub async fn auth_register_or_login(
   username: &str,
   password: &str,
   invite_code: Option<&str>,
+  turnstile_token: Option<&str>,
   device_id: Option<&str>,
   is_register: bool,
 ) -> Result<(String, SelfHostedAuthResult), String> {
   let clean_base = normalize_self_hosted_url(base_url)?;
   let clean_user = username.trim();
-  if clean_user.len() < 3 || clean_user.len() > 64 {
-    return Err("用户名需为 3~64 个字符".to_string());
+  let max_user_len = if is_register { 64 } else { 128 };
+  if clean_user.len() < 3 || clean_user.len() > max_user_len {
+    return Err(if is_register {
+      "用户名需为 3~64 个字符".to_string()
+    } else {
+      "用户名或邮箱格式不正确".to_string()
+    });
   }
   if password.chars().count() < 6 || password.len() > 256 {
     return Err("登录密码长度需为 6~256 个字符".to_string());
@@ -571,12 +616,16 @@ pub async fn auth_register_or_login(
     if let Some(code) = invite_code.map(str::trim).filter(|s| !s.is_empty()) {
       body["inviteCode"] = Value::String(code.to_string());
     }
+    if let Some(ts) = turnstile_token.map(str::trim).filter(|s| !s.is_empty()) {
+      body["turnstileToken"] = Value::String(ts.to_string());
+    }
   }
   let mut headers = HashMap::new();
   headers.insert(
     "Content-Type".to_string(),
     "application/json; charset=utf-8".to_string(),
   );
+  headers.insert("X-App-Version".to_string(), env!("CARGO_PKG_VERSION").to_string());
   let (status, resp_body) =
     cloud_http_request(app, "POST", &endpoint, headers, Some(body.to_string()), false).await?;
   if !(200..300).contains(&status) {
@@ -652,6 +701,133 @@ pub async fn logout(app: &AppHandle, base_url: &str, token: &str) -> Result<(), 
   let headers = bearer_headers(token, false)?;
   let url = format!("{clean_base}/v1/auth/logout");
   let _ = cloud_http_request(app, "POST", &url, headers, None, false).await;
+  Ok(())
+}
+
+pub async fn change_password(
+  app: &AppHandle,
+  base_url: &str,
+  token: &str,
+  old_password: &str,
+  new_password: &str,
+) -> Result<(), String> {
+  let clean_base = normalize_self_hosted_url(base_url)?;
+  if new_password.chars().count() < 6 || new_password.len() > 256 {
+    return Err("新密码长度需为 6~256 个字符".to_string());
+  }
+  let mut headers = bearer_headers(token, false)?;
+  headers.insert(
+    "Content-Type".to_string(),
+    "application/json; charset=utf-8".to_string(),
+  );
+  let url = format!("{clean_base}/v1/auth/change-password");
+  let body = json!({
+    "oldPassword": old_password,
+    "newPassword": new_password,
+  })
+  .to_string();
+  let (status, resp_body) =
+    cloud_http_request(app, "POST", &url, headers, Some(body), false).await?;
+  if !(200..300).contains(&status) {
+    return Err(parse_error_message(&resp_body, format!("修改密码失败（HTTP {status}）")));
+  }
+  Ok(())
+}
+
+pub async fn send_password_reset_code(
+  app: &AppHandle,
+  base_url: &str,
+  email: &str,
+  turnstile_token: Option<&str>,
+) -> Result<u64, String> {
+  let clean_base = normalize_self_hosted_url(base_url)?;
+  let clean_email = email.trim();
+  if clean_email.is_empty() || !clean_email.contains('@') {
+    return Err("请输入有效的邮箱地址".to_string());
+  }
+  let mut headers = HashMap::new();
+  headers.insert(
+    "Content-Type".to_string(),
+    "application/json; charset=utf-8".to_string(),
+  );
+  headers.insert("X-App-Version".to_string(), env!("CARGO_PKG_VERSION").to_string());
+  let mut body = json!({ "email": clean_email });
+  if let Some(ts) = turnstile_token.map(str::trim).filter(|s| !s.is_empty()) {
+    body["turnstileToken"] = Value::String(ts.to_string());
+  }
+  let url = format!("{clean_base}/v1/auth/password-reset/send-code");
+  let (status, resp_body) =
+    cloud_http_request(app, "POST", &url, headers, Some(body.to_string()), false).await?;
+  if !(200..300).contains(&status) {
+    return Err(parse_error_message(&resp_body, format!("发送验证码失败（HTTP {status}）")));
+  }
+  let cooldown = serde_json::from_str::<Value>(&resp_body)
+    .ok()
+    .and_then(|v| v.get("cooldownSecs").and_then(|x| x.as_u64()))
+    .unwrap_or(60);
+  Ok(cooldown)
+}
+
+pub async fn confirm_password_reset(
+  app: &AppHandle,
+  base_url: &str,
+  email: &str,
+  code: &str,
+  new_password: &str,
+) -> Result<String, String> {
+  let clean_base = normalize_self_hosted_url(base_url)?;
+  let clean_email = email.trim();
+  let clean_code = code.trim();
+  if clean_email.is_empty() || !clean_email.contains('@') {
+    return Err("请输入有效的邮箱地址".to_string());
+  }
+  if clean_code.len() != 6 || !clean_code.bytes().all(|b| b.is_ascii_digit()) {
+    return Err("请输入 6 位数字验证码".to_string());
+  }
+  if new_password.chars().count() < 6 || new_password.len() > 256 {
+    return Err("新密码长度需为 6~256 个字符".to_string());
+  }
+  let mut headers = HashMap::new();
+  headers.insert(
+    "Content-Type".to_string(),
+    "application/json; charset=utf-8".to_string(),
+  );
+  headers.insert("X-App-Version".to_string(), env!("CARGO_PKG_VERSION").to_string());
+  let body = json!({
+    "email": clean_email,
+    "code": clean_code,
+    "newPassword": new_password,
+  })
+  .to_string();
+  let url = format!("{clean_base}/v1/auth/password-reset/confirm");
+  let (status, resp_body) =
+    cloud_http_request(app, "POST", &url, headers, Some(body), false).await?;
+  if !(200..300).contains(&status) {
+    return Err(parse_error_message(&resp_body, format!("重置密码失败（HTTP {status}）")));
+  }
+  let username = serde_json::from_str::<Value>(&resp_body)
+    .ok()
+    .and_then(|v| v.get("username").and_then(|x| x.as_str()).map(ToString::to_string))
+    .unwrap_or_default();
+  Ok(username)
+}
+
+pub async fn reset_cloud_e2ee(
+  app: &AppHandle,
+  base_url: &str,
+  token: &str,
+) -> Result<(), String> {
+  let clean_base = normalize_self_hosted_url(base_url)?;
+  let headers = bearer_headers(token, false)?;
+  let url = format!("{clean_base}/v1/sync/reset-e2ee");
+  let (status, resp_body) =
+    cloud_http_request(app, "POST", &url, headers, None, false).await?;
+  if status == 401 {
+    return Err("登录状态已失效，请重新登录".to_string());
+  }
+  if !(200..300).contains(&status) {
+    return Err(parse_error_message(&resp_body, format!("重置云端密文失败（HTTP {status}）")));
+  }
   Ok(())
 }
 
@@ -1128,7 +1304,7 @@ impl SelfHostedRealtimeRuntime {
                   .unwrap_or_default();
                 parse_error_message(
                   &body_str,
-                  "当前同步服务未授权该账号或需要 Pro 会员".to_string(),
+                  "当前同步服务未授权该账号".to_string(),
                 )
               }
               _ => format!("连接实时同步通道失败: {err}"),
@@ -1299,6 +1475,11 @@ impl SelfHostedRealtimeRuntime {
                             mgr_pull.run_cloud_auto_pull(&app_pull, false).await;
                           });
                         }
+                      }
+                      "welfare_refresh" => {
+                        use tauri::Emitter as _;
+                        let reason = val.get("reason").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                        let _ = app.emit("welfare-refresh", reason);
                       }
                       _ => {}
                     }
@@ -1501,5 +1682,24 @@ mod tests {
     let f2 = format_stable_device_id("mac", "ABC-123");
     assert_eq!(f1, f2);
     assert_eq!(f1.len(), 32);
+  }
+
+  #[test]
+  fn migrate_legacy_official_server_urls_rewrites_only_legacy_official() {
+    let mut store = crate::storage::AccountsStoreFile::default();
+    store.cloud_account.server_url = "https://ldjx7.dpdns.org".to_string();
+    store.settings.webdav.provider = CloudSyncProvider::SelfHosted;
+    store.settings.webdav.url = "https://ldjx7.dpdns.org/".to_string();
+    assert!(migrate_legacy_official_server_urls_to(&mut store, "https://api.diehao.top"));
+    assert_eq!(store.cloud_account.server_url, "https://api.diehao.top");
+    assert_eq!(store.settings.webdav.url, "https://api.diehao.top");
+    assert!(!migrate_legacy_official_server_urls_to(&mut store, "https://api.diehao.top"));
+
+    store.cloud_account.server_url = "https://my-self-host.example.com".to_string();
+    store.settings.webdav.provider = CloudSyncProvider::Webdav;
+    store.settings.webdav.url = "https://ldjx7.dpdns.org".to_string();
+    assert!(!migrate_legacy_official_server_urls_to(&mut store, "https://api.diehao.top"));
+    assert_eq!(store.cloud_account.server_url, "https://my-self-host.example.com");
+    assert_eq!(store.settings.webdav.url, "https://ldjx7.dpdns.org");
   }
 }

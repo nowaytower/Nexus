@@ -306,6 +306,7 @@ impl Writer<'_> {
         task_cards: group.task_cards.clone(),
         relay_templates: group.relay_templates.clone(),
         automation: group.automation.clone(),
+        muse_session_mode: group.muse_session_mode.clone(),
         members: Vec::new(), messages: Vec::new(),
       };
       self.put("groups", "", &group.id, position, &head)?;
@@ -839,6 +840,7 @@ mod tests {
       task_cards: Vec::new(),
       relay_templates: Vec::new(),
       automation: Default::default(),
+      muse_session_mode: None,
     }
   }
 

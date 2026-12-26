@@ -1352,6 +1352,7 @@ async fn update_app_settings(
   global_shortcut: String,
   auto_approve: Option<bool>,
   isolate_same_proxy_keep_alive: Option<bool>,
+  shared_ip_warning_enabled: Option<bool>,
   max_warm_desktop_views: Option<u8>,
   idle_reclaim_mins: Option<u16>,
   background_suspend_secs: Option<u16>,
@@ -1371,6 +1372,11 @@ async fn update_app_settings(
   translation_target_lang: Option<String>,
   translation_secondary_lang: Option<String>,
   translation_muse_uuids: Option<Vec<String>>,
+  muse_video_auto_switch_enabled: Option<bool>,
+  muse_video_switch_scope: Option<String>,
+  muse_video_switch_group: Option<String>,
+  muse_video_cooldown_hours: Option<u16>,
+  muse_video_max_switches: Option<u8>,
 ) -> Result<SettingsUpdateResult, String> {
   if webview.label() != "manager" {
     return Err("仅账号管理页可以修改应用设置".to_string());
@@ -1383,6 +1389,7 @@ async fn update_app_settings(
       &global_shortcut,
       auto_approve,
       isolate_same_proxy_keep_alive,
+      shared_ip_warning_enabled,
       max_warm_desktop_views,
       idle_reclaim_mins,
       background_suspend_secs,
@@ -1402,6 +1409,11 @@ async fn update_app_settings(
       translation_target_lang,
       translation_secondary_lang,
       translation_muse_uuids,
+      muse_video_auto_switch_enabled,
+      muse_video_switch_scope,
+      muse_video_switch_group,
+      muse_video_cooldown_hours,
+      muse_video_max_switches,
     )
     .await
 }
@@ -2380,13 +2392,14 @@ async fn account_auth(
   username: String,
   password: String,
   invite_code: Option<String>,
+  turnstile_token: Option<String>,
   is_register: bool,
 ) -> Result<ManagerSnapshot, String> {
   if webview.label() != "manager" {
     return Err("仅账号管理页可以登录灵枢账号".to_string());
   }
   mgr
-    .account_auth(&app, server_url, username, password, invite_code, is_register)
+    .account_auth(&app, server_url, username, password, invite_code, turnstile_token, is_register)
     .await
 }
 
@@ -2740,12 +2753,13 @@ async fn update_group_knowledge(
   shared_context: String,
   shared_skills: Vec<GroupSharedSkill>,
   member_roles: Vec<GroupMemberRole>,
+  muse_session_mode: Option<String>,
 ) -> Result<ManagerSnapshot, String> {
   if webview.label() != "manager" {
     return Err("仅账号管理页可以保存群聊知识配置".to_string());
   }
   let snap = mgr
-    .update_group_knowledge(group_id.clone(), shared_context, shared_skills, member_roles)
+    .update_group_knowledge(group_id.clone(), shared_context, shared_skills, member_roles, muse_session_mode)
     .await?;
   mgr.enqueue_group_upsert_by_id(&app, &group_id).await;
   Ok(snap)

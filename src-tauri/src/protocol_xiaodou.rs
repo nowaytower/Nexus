@@ -20,6 +20,1245 @@ const XIAODOU_API_ORIGIN: &str = "https://api-normal.doubao.com";
 const XIAODOU_WEB_ORIGIN: &str = "https://www.doubao.com";
 const XIAODOU_ACCOUNTS_ORIGIN: &str = "https://accounts.doubao.com";
 const XIAODOU_PASSPORT_APP_KEY: &str = "2094abfcccefaeaffd24c622475fba10";
+const XIAODOU_RESOURCE_TENANT_ID: &str = "4";
+const XIAODOU_AWS_REGION: &str = "cn-north-1";
+const XIAODOU_IMAGEX_DEFAULT_HOST: &str = "imagex.bytedanceapi.com";
+const XIAODOU_VOD_DEFAULT_HOST: &str = "vod.bytedanceapi.com";
+const XIAODOU_IMAGEX_VERSION: &str = "2018-08-01";
+const XIAODOU_VOD_VERSION: &str = "2020-11-19";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum XiaodouUploadKind {
+  Image,
+  Video,
+  File,
+}
+
+impl XiaodouUploadKind {
+  fn resource_type(self) -> i64 {
+    match self {
+      Self::File => 1,
+      Self::Image => 2,
+      Self::Video => 4,
+    }
+  }
+
+  fn scene_id(self) -> &'static str {
+    match self {
+      Self::File => "5",
+      Self::Image => "7",
+      Self::Video => "21",
+    }
+  }
+
+  fn auth_token_scenes(self) -> &'static [&'static str] {
+    match self {
+      Self::File => &["upload_file"],
+      Self::Image => &["vlm_image", "aigc_image"],
+      Self::Video => &["video_upload"],
+    }
+  }
+
+  fn data_type(self) -> &'static str {
+    match self {
+      Self::File => "file",
+      Self::Image => "image",
+      Self::Video => "video",
+    }
+  }
+
+  fn service_name(self) -> &'static str {
+    match self {
+      Self::Video => "vod",
+      Self::Image | Self::File => "imagex",
+    }
+  }
+
+  fn default_host(self) -> &'static str {
+    match self {
+      Self::Video => XIAODOU_VOD_DEFAULT_HOST,
+      Self::Image | Self::File => XIAODOU_IMAGEX_DEFAULT_HOST,
+    }
+  }
+}
+
+#[derive(Debug, Clone)]
+struct XiaodouUploadAuth {
+  access_key: String,
+  secret_key: String,
+  session_token: String,
+  service_id: String,
+  upload_host: String,
+}
+
+#[derive(Debug, Clone)]
+struct XiaodouUploadedAttachment {
+  kind: XiaodouUploadKind,
+  identifier: String,
+  name: String,
+  size: u64,
+  md5: String,
+  uri: String,
+  vid: String,
+  width: u32,
+  height: u32,
+  space: String,
+}
+
+fn xiaodou_attachment_bytes(
+  att: &crate::protocol_client::DirectUploadAttachment,
+) -> Result<Vec<u8>, String> {
+  let b64_raw = att.data_base64.trim();
+  if !b64_raw.is_empty() {
+    use base64::Engine;
+    let clean_b64 = b64_raw
+      .split_once("base64,")
+      .map(|(_, rest)| rest.trim())
+      .unwrap_or(b64_raw);
+    return base64::engine::general_purpose::STANDARD
+      .decode(clean_b64)
+      .map_err(|e| format!("解析附件 {} 失败: {e}", att.name));
+  }
+  if let Some(ref path) = att.local_path {
+    let trimmed = path.trim();
+    if !trimmed.is_empty() {
+      return std::fs::read(trimmed).map_err(|e| format!("读取附件 {} 失败: {e}", att.name));
+    }
+  }
+  Err(format!("附件 {} 内容为空", att.name))
+}
+
+fn classify_xiaodou_upload_kind(
+  att: &crate::protocol_client::DirectUploadAttachment,
+) -> XiaodouUploadKind {
+  let mime = att.mime_type.trim().to_ascii_lowercase();
+  let ext = att
+    .name
+    .rsplit_once('.')
+    .map(|(_, e)| e.trim().to_ascii_lowercase())
+    .unwrap_or_default();
+  if mime.starts_with("image/")
+    || matches!(
+      ext.as_str(),
+      "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "heic" | "heif" | "avif"
+    )
+  {
+    XiaodouUploadKind::Image
+  } else if mime.starts_with("video/")
+    || matches!(
+      ext.as_str(),
+      "mp4" | "mov" | "webm" | "m4v" | "mkv" | "avi"
+    )
+  {
+    XiaodouUploadKind::Video
+  } else {
+    XiaodouUploadKind::File
+  }
+}
+
+fn xiaodou_file_extension(
+  att: &crate::protocol_client::DirectUploadAttachment,
+  kind: XiaodouUploadKind,
+) -> String {
+  if let Some((_, ext)) = att.name.rsplit_once('.') {
+    let clean: String = ext
+      .trim()
+      .to_ascii_lowercase()
+      .chars()
+      .filter(|c| c.is_ascii_alphanumeric())
+      .collect();
+    if !clean.is_empty() && clean.len() <= 12 {
+      return clean;
+    }
+  }
+  let mime = att.mime_type.trim().to_ascii_lowercase();
+  match mime.as_str() {
+    "image/jpeg" | "image/jpg" => "jpg",
+    "image/png" => "png",
+    "image/webp" => "webp",
+    "image/gif" => "gif",
+    "image/bmp" => "bmp",
+    "image/heic" => "heic",
+    "video/quicktime" => "mov",
+    "video/webm" => "webm",
+    "video/mp4" => "mp4",
+    "application/pdf" => "pdf",
+    _ => match kind {
+      XiaodouUploadKind::Image => "png",
+      XiaodouUploadKind::Video => "mp4",
+      XiaodouUploadKind::File => "bin",
+    },
+  }
+  .to_string()
+}
+
+fn crc32_hex(bytes: &[u8]) -> String {
+  let mut crc = flate2::Crc::new();
+  crc.update(bytes);
+  format!("{:08x}", crc.sum())
+}
+
+fn bytes_to_hex_lower(bytes: &[u8]) -> String {
+  let mut out = String::with_capacity(bytes.len() * 2);
+  for b in bytes {
+    out.push_str(&format!("{b:02x}"));
+  }
+  out
+}
+
+fn md5_hex(data: &[u8]) -> String {
+  const S: [u32; 64] = [
+    7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9,
+    14, 20, 5, 9, 14, 20, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 6, 10, 15,
+    21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21,
+  ];
+  const K: [u32; 64] = [
+    0xd76aa478, 0xe8c7b756, 0x242070db, 0xc1bdceee, 0xf57c0faf, 0x4787c62a, 0xa8304613, 0xfd469501,
+    0x698098d8, 0x8b44f7af, 0xffff5bb1, 0x895cd7be, 0x6b901122, 0xfd987193, 0xa679438e, 0x49b40821,
+    0xf61e2562, 0xc040b340, 0x265e5a51, 0xe9b6c7aa, 0xd62f105d, 0x02441453, 0xd8a1e681, 0xe7d3fbc8,
+    0x21e1cde6, 0xc33707d6, 0xf4d50d87, 0x455a14ed, 0xa9e3e905, 0xfcefa3f8, 0x676f02d9, 0x8d2a4c8a,
+    0xfffa3942, 0x8771f681, 0x6d9d6122, 0xfde5380c, 0xa4beea44, 0x4bdecfa9, 0xf6bb4b60, 0xbebfbc70,
+    0x289b7ec6, 0xeaa127fa, 0xd4ef3085, 0x04881d05, 0xd9d4d039, 0xe6db99e5, 0x1fa27cf8, 0xc4ac5665,
+    0xf4292244, 0x432aff97, 0xab9423a7, 0xfc93a039, 0x655b59c3, 0x8f0ccc92, 0xffeff47d, 0x85845dd1,
+    0x6fa87e4f, 0xfe2ce6e0, 0xa3014314, 0x4e0811a1, 0xf7537e82, 0xbd3af235, 0x2ad7d2bb, 0xeb86d391,
+  ];
+  let mut a0: u32 = 0x67452301;
+  let mut b0: u32 = 0xefcdab89;
+  let mut c0: u32 = 0x98badcfe;
+  let mut d0: u32 = 0x10325476;
+
+  let mut msg = data.to_vec();
+  let bit_len = (data.len() as u64).wrapping_mul(8);
+  msg.push(0x80);
+  while (msg.len() % 64) != 56 {
+    msg.push(0);
+  }
+  msg.extend_from_slice(&bit_len.to_le_bytes());
+
+  for chunk in msg.chunks_exact(64) {
+    let mut m = [0u32; 16];
+    for (i, word) in m.iter_mut().enumerate() {
+      let off = i * 4;
+      *word = u32::from_le_bytes([chunk[off], chunk[off + 1], chunk[off + 2], chunk[off + 3]]);
+    }
+    let (mut a, mut b, mut c, mut d) = (a0, b0, c0, d0);
+    for i in 0..64 {
+      let (f, g) = match i {
+        0..=15 => ((b & c) | ((!b) & d), i),
+        16..=31 => ((d & b) | ((!d) & c), (5 * i + 1) % 16),
+        32..=47 => (b ^ c ^ d, (3 * i + 5) % 16),
+        _ => (c ^ (b | (!d)), (7 * i) % 16),
+      };
+      let f = f.wrapping_add(a).wrapping_add(K[i]).wrapping_add(m[g]);
+      a = d;
+      d = c;
+      c = b;
+      b = b.wrapping_add(f.rotate_left(S[i]));
+    }
+    a0 = a0.wrapping_add(a);
+    b0 = b0.wrapping_add(b);
+    c0 = c0.wrapping_add(c);
+    d0 = d0.wrapping_add(d);
+  }
+
+  let mut digest = [0u8; 16];
+  digest[0..4].copy_from_slice(&a0.to_le_bytes());
+  digest[4..8].copy_from_slice(&b0.to_le_bytes());
+  digest[8..12].copy_from_slice(&c0.to_le_bytes());
+  digest[12..16].copy_from_slice(&d0.to_le_bytes());
+  bytes_to_hex_lower(&digest)
+}
+
+fn probe_image_dimensions(bytes: &[u8]) -> (u32, u32) {
+  if bytes.len() >= 24 && bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+    let w = u32::from_be_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]);
+    let h = u32::from_be_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]);
+    if w > 0 && h > 0 {
+      return (w, h);
+    }
+  }
+  if bytes.len() >= 10 && (bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a")) {
+    let w = u16::from_le_bytes([bytes[6], bytes[7]]) as u32;
+    let h = u16::from_le_bytes([bytes[8], bytes[9]]) as u32;
+    if w > 0 && h > 0 {
+      return (w, h);
+    }
+  }
+  if bytes.len() >= 30 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+    match &bytes[12..16] {
+      b"VP8X" if bytes.len() >= 30 => {
+        let w = (bytes[24] as u32 | ((bytes[25] as u32) << 8) | ((bytes[26] as u32) << 16)) + 1;
+        let h = (bytes[27] as u32 | ((bytes[28] as u32) << 8) | ((bytes[29] as u32) << 16)) + 1;
+        if w > 0 && h > 0 {
+          return (w, h);
+        }
+      }
+      b"VP8L" if bytes.len() >= 25 => {
+        let bits = u32::from_le_bytes([bytes[21], bytes[22], bytes[23], bytes[24]]);
+        let w = (bits & 0x3fff) + 1;
+        let h = ((bits >> 14) & 0x3fff) + 1;
+        if w > 0 && h > 0 {
+          return (w, h);
+        }
+      }
+      b"VP8 " if bytes.len() >= 30 => {
+        let w = (u16::from_le_bytes([bytes[26], bytes[27]]) & 0x3fff) as u32;
+        let h = (u16::from_le_bytes([bytes[28], bytes[29]]) & 0x3fff) as u32;
+        if w > 0 && h > 0 {
+          return (w, h);
+        }
+      }
+      _ => {}
+    }
+  }
+  if bytes.len() >= 4 && bytes[0] == 0xff && bytes[1] == 0xd8 {
+    let mut i = 2usize;
+    while i + 3 < bytes.len() {
+      if bytes[i] != 0xff {
+        i += 1;
+        continue;
+      }
+      while i < bytes.len() && bytes[i] == 0xff {
+        i += 1;
+      }
+      if i >= bytes.len() {
+        break;
+      }
+      let marker = bytes[i];
+      i += 1;
+      if marker == 0xd8 || marker == 0xd9 || (0xd0..=0xd7).contains(&marker) || marker == 0x01 {
+        continue;
+      }
+      if i + 1 >= bytes.len() {
+        break;
+      }
+      let seg_len = u16::from_be_bytes([bytes[i], bytes[i + 1]]) as usize;
+      if seg_len < 2 || i + seg_len > bytes.len() {
+        break;
+      }
+      if matches!(
+        marker,
+        0xc0 | 0xc1 | 0xc2 | 0xc3 | 0xc5 | 0xc6 | 0xc7 | 0xc9 | 0xca | 0xcb | 0xcd | 0xce | 0xcf
+      ) && seg_len >= 7
+      {
+        let h = u16::from_be_bytes([bytes[i + 3], bytes[i + 4]]) as u32;
+        let w = u16::from_be_bytes([bytes[i + 5], bytes[i + 6]]) as u32;
+        if w > 0 && h > 0 {
+          return (w, h);
+        }
+      }
+      i += seg_len;
+    }
+  }
+  (0, 0)
+}
+
+fn format_amz_datetime_utc(ts_secs: u64) -> (String, String) {
+  let days = (ts_secs / 86_400) as i64;
+  let sod = ts_secs % 86_400;
+  let hour = sod / 3600;
+  let minute = (sod % 3600) / 60;
+  let second = sod % 60;
+
+  let z = days + 719_468;
+  let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+  let doe = z - era * 146_097;
+  let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+  let y = yoe + era * 400;
+  let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+  let mp = (5 * doy + 2) / 153;
+  let d = doy - (153 * mp + 2) / 5 + 1;
+  let m = mp + if mp < 10 { 3 } else { -9 };
+  let year = y + if m <= 2 { 1 } else { 0 };
+  let date_stamp = format!("{year:04}{m:02}{d:02}");
+  let amz_date = format!("{date_stamp}T{hour:02}{minute:02}{second:02}Z");
+  (amz_date, date_stamp)
+}
+
+fn aws4_uri_encode(s: &str) -> String {
+  let mut out = String::with_capacity(s.len());
+  for b in s.bytes() {
+    if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+      out.push(b as char);
+    } else {
+      out.push_str(&format!("%{b:02X}"));
+    }
+  }
+  out
+}
+
+fn hmac_sha256(key: &[u8], msg: &[u8]) -> Vec<u8> {
+  use hmac::{Hmac, Mac};
+  let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(key).expect("hmac key");
+  mac.update(msg);
+  mac.finalize().into_bytes().to_vec()
+}
+
+fn sha256_hex(data: &[u8]) -> String {
+  let mut h = Sha256::new();
+  h.update(data);
+  bytes_to_hex_lower(&h.finalize())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn aws4_sign_request(
+  method: &str,
+  host: &str,
+  path: &str,
+  query_params: &BTreeMap<String, String>,
+  body: &[u8],
+  region: &str,
+  service: &str,
+  access_key: &str,
+  secret_key: &str,
+  session_token: &str,
+  amz_date: &str,
+  date_stamp: &str,
+) -> HeaderMap {
+  let canonical_query = query_params
+    .iter()
+    .map(|(k, v)| format!("{}={}", aws4_uri_encode(k), aws4_uri_encode(v)))
+    .collect::<Vec<_>>()
+    .join("&");
+  let payload_hash = sha256_hex(body);
+  let canonical_headers = format!(
+    "host:{host}\nx-amz-content-sha256:{payload_hash}\nx-amz-date:{amz_date}\nx-amz-security-token:{session_token}\n"
+  );
+  let signed_headers = "host;x-amz-content-sha256;x-amz-date;x-amz-security-token";
+  let canonical_request = format!(
+    "{method}\n{path}\n{canonical_query}\n{canonical_headers}\n{signed_headers}\n{payload_hash}"
+  );
+  let credential_scope = format!("{date_stamp}/{region}/{service}/aws4_request");
+  let string_to_sign = format!(
+    "AWS4-HMAC-SHA256\n{amz_date}\n{credential_scope}\n{}",
+    sha256_hex(canonical_request.as_bytes())
+  );
+  let k_date = hmac_sha256(format!("AWS4{secret_key}").as_bytes(), date_stamp.as_bytes());
+  let k_region = hmac_sha256(&k_date, region.as_bytes());
+  let k_service = hmac_sha256(&k_region, service.as_bytes());
+  let k_signing = hmac_sha256(&k_service, b"aws4_request");
+  let signature = bytes_to_hex_lower(&hmac_sha256(&k_signing, string_to_sign.as_bytes()));
+  let auth_header = format!(
+    "AWS4-HMAC-SHA256 Credential={access_key}/{credential_scope}, SignedHeaders={signed_headers}, Signature={signature}"
+  );
+
+  let mut h = HeaderMap::new();
+  if let Ok(v) = HeaderValue::from_str(&auth_header) {
+    h.insert(reqwest::header::AUTHORIZATION, v);
+  }
+  if let Ok(v) = HeaderValue::from_str(amz_date) {
+    h.insert(HeaderName::from_static("x-amz-date"), v);
+  }
+  if let Ok(v) = HeaderValue::from_str(session_token) {
+    h.insert(HeaderName::from_static("x-amz-security-token"), v);
+  }
+  if let Ok(v) = HeaderValue::from_str(&payload_hash) {
+    h.insert(HeaderName::from_static("x-amz-content-sha256"), v);
+  }
+  if let Ok(v) = HeaderValue::from_str(host) {
+    h.insert(reqwest::header::HOST, v);
+  }
+  h
+}
+
+fn normalize_upload_host(raw: &str, default_host: &str) -> String {
+  let trimmed = raw
+    .trim()
+    .trim_start_matches("https://")
+    .trim_start_matches("http://")
+    .trim_end_matches('/');
+  let host = trimmed.split('/').next().unwrap_or("").trim();
+  if host.is_empty() {
+    default_host.to_string()
+  } else {
+    host.to_string()
+  }
+}
+
+fn parse_xiaodou_upload_auth(data: &Value, default_host: &str) -> Option<XiaodouUploadAuth> {
+  let service_id = data
+    .get("service_id")
+    .and_then(|v| v.as_str())
+    .map(str::trim)
+    .filter(|s| !s.is_empty())?
+    .to_string();
+  let upload_host = normalize_upload_host(
+    data
+      .get("upload_host")
+      .and_then(|v| v.as_str())
+      .unwrap_or(""),
+    default_host,
+  );
+  let tok = data
+    .get("upload_auth_token")
+    .or_else(|| data.get("auth"))
+    .filter(|v| v.is_object())?;
+  let access_key = tok
+    .get("access_key")
+    .or_else(|| tok.get("access_key_id"))
+    .and_then(|v| v.as_str())
+    .map(str::trim)
+    .filter(|s| !s.is_empty())?
+    .to_string();
+  let secret_key = tok
+    .get("secret_key")
+    .or_else(|| tok.get("secret_access_key"))
+    .and_then(|v| v.as_str())
+    .map(str::trim)
+    .filter(|s| !s.is_empty())?
+    .to_string();
+  let session_token = tok
+    .get("session_token")
+    .and_then(|v| v.as_str())
+    .map(str::trim)
+    .filter(|s| !s.is_empty())?
+    .to_string();
+  Some(XiaodouUploadAuth {
+    access_key,
+    secret_key,
+    session_token,
+    service_id,
+    upload_host,
+  })
+}
+
+fn build_query_string(params: &BTreeMap<String, String>) -> String {
+  params
+    .iter()
+    .map(|(k, v)| format!("{}={}", aws4_uri_encode(k), aws4_uri_encode(v)))
+    .collect::<Vec<_>>()
+    .join("&")
+}
+
+async fn fetch_xiaodou_upload_auth(
+  client: &reqwest::Client,
+  cookie_header: &str,
+  kind: XiaodouUploadKind,
+) -> Result<XiaodouUploadAuth, ProtocolOutcome<ProtocolReply>> {
+  let prepare_url = format!(
+    "{XIAODOU_API_ORIGIN}/alice/resource/prepare_upload?aid={XIAODOU_AID}&device_platform=android&version_code={XIAODOU_VERSION_CODE}"
+  );
+  let prepare_body = json!({
+    "tenant_id": XIAODOU_RESOURCE_TENANT_ID,
+    "scene_id": kind.scene_id(),
+    "resource_type": kind.resource_type(),
+  });
+  let mut last_err: String;
+  match client
+    .post(&prepare_url)
+    .headers(json_headers(cookie_header, "application/json"))
+    .json(&prepare_body)
+    .send()
+    .await
+  {
+    Ok(resp) => {
+      let status = resp.status().as_u16();
+      let text = resp.text().await.unwrap_or_default();
+      if status == 401
+        || (status == 403 && !crate::protocol_client::is_proxy_or_waf_html_error(status, &text))
+        || text.contains("710012001")
+      {
+        return Err(ProtocolOutcome::NeedsAuth(format!(
+          "小豆登录已过期 (HTTP {status})"
+        )));
+      }
+      if status < 400 {
+        if let Ok(v) = serde_json::from_str::<Value>(&text) {
+          let code = v.get("code").and_then(|c| c.as_i64()).unwrap_or(0);
+          if code == 710012001 {
+            return Err(ProtocolOutcome::NeedsAuth(
+              "小豆登录态已失效 (710012001)".to_string(),
+            ));
+          }
+          if let Some(auth) = v
+            .get("data")
+            .and_then(|d| parse_xiaodou_upload_auth(d, kind.default_host()))
+          {
+            return Ok(auth);
+          }
+          last_err = format!("prepare_upload 返回缺少凭证: {}", text.chars().take(160).collect::<String>());
+        } else {
+          last_err = format!("prepare_upload 响应非 JSON: {}", text.chars().take(160).collect::<String>());
+        }
+      } else {
+        last_err = format!(
+          "prepare_upload HTTP {status}: {}",
+          text.chars().take(160).collect::<String>()
+        );
+      }
+    }
+    Err(e) => {
+      last_err = format!(
+        "prepare_upload 请求失败: {}",
+        crate::protocol_client::format_reqwest_error(&e)
+      );
+    }
+  }
+
+  let auth_url = format!(
+    "{XIAODOU_API_ORIGIN}/alice/upload/auth_token?aid={XIAODOU_AID}&device_platform=android&version_code={XIAODOU_VERSION_CODE}"
+  );
+  for scene in kind.auth_token_scenes() {
+    let body = json!({
+      "scene": scene,
+      "data_type": kind.data_type(),
+    });
+    match client
+      .post(&auth_url)
+      .headers(json_headers(cookie_header, "application/json"))
+      .json(&body)
+      .send()
+      .await
+    {
+      Ok(resp) => {
+        let status = resp.status().as_u16();
+        let text = resp.text().await.unwrap_or_default();
+        if status == 401
+          || (status == 403 && !crate::protocol_client::is_proxy_or_waf_html_error(status, &text))
+          || text.contains("710012001")
+        {
+          return Err(ProtocolOutcome::NeedsAuth(format!(
+            "小豆登录已过期 (HTTP {status})"
+          )));
+        }
+        if status < 400 {
+          if let Ok(v) = serde_json::from_str::<Value>(&text) {
+            if let Some(auth) = v
+              .get("data")
+              .and_then(|d| parse_xiaodou_upload_auth(d, kind.default_host()))
+            {
+              return Ok(auth);
+            }
+            last_err = format!(
+              "auth_token({scene}) 返回缺少凭证: {}",
+              text.chars().take(160).collect::<String>()
+            );
+          }
+        } else {
+          last_err = format!(
+            "auth_token({scene}) HTTP {status}: {}",
+            text.chars().take(160).collect::<String>()
+          );
+        }
+      }
+      Err(e) => {
+        last_err = format!(
+          "auth_token({scene}) 请求失败: {}",
+          crate::protocol_client::format_reqwest_error(&e)
+        );
+      }
+    }
+  }
+
+  Err(ProtocolOutcome::FallbackWebView(format!(
+    "获取小豆上传凭证失败: {last_err}"
+  )))
+}
+
+async fn upload_xiaodou_binary(
+  client: &reqwest::Client,
+  upload_host: &str,
+  store_uri: &str,
+  store_auth: &str,
+  data: &[u8],
+) -> Result<(), String> {
+  let clean_host = normalize_upload_host(upload_host, upload_host);
+  let clean_uri = store_uri.trim_start_matches('/');
+  let url = format!("https://{clean_host}/upload/v1/{clean_uri}");
+  let crc = crc32_hex(data);
+
+  for method in [reqwest::Method::POST, reqwest::Method::PUT] {
+    let mut headers = HeaderMap::new();
+    if let Ok(v) = HeaderValue::from_str(store_auth) {
+      headers.insert(reqwest::header::AUTHORIZATION, v);
+    }
+    if let Ok(v) = HeaderValue::from_str(&crc) {
+      headers.insert(HeaderName::from_static("content-crc32"), v);
+    }
+    headers.insert(
+      CONTENT_TYPE,
+      HeaderValue::from_static("application/octet-stream"),
+    );
+    let resp = client
+      .request(method.clone(), &url)
+      .headers(headers)
+      .body(data.to_vec())
+      .send()
+      .await
+      .map_err(|e| {
+        format!(
+          "上传媒体分片失败: {}",
+          crate::protocol_client::format_reqwest_error(&e)
+        )
+      })?;
+    let status = resp.status().as_u16();
+    if status == 405 && method == reqwest::Method::POST {
+      continue;
+    }
+    let text = resp.text().await.unwrap_or_default();
+    if status >= 400 {
+      return Err(format!(
+        "上传媒体分片异常 (HTTP {status}): {}",
+        text.chars().take(180).collect::<String>()
+      ));
+    }
+    if let Ok(v) = serde_json::from_str::<Value>(&text) {
+      if let Some(code) = v.get("code").and_then(|c| c.as_i64()) {
+        if code != 2000 && code != 0 {
+          return Err(format!(
+            "上传媒体分片业务失败 (code {code}): {}",
+            text.chars().take(180).collect::<String>()
+          ));
+        }
+      }
+    }
+    return Ok(());
+  }
+  Err("上传媒体分片失败: 服务端不支持 POST/PUT".to_string())
+}
+
+async fn upload_via_imagex(
+  client: &reqwest::Client,
+  auth: &XiaodouUploadAuth,
+  data: &[u8],
+  ext: &str,
+) -> Result<(String, u32, u32), String> {
+  let host = normalize_upload_host(&auth.upload_host, XIAODOU_IMAGEX_DEFAULT_HOST);
+  let now_secs = SystemTime::now()
+    .duration_since(UNIX_EPOCH)
+    .map(|d| d.as_secs())
+    .unwrap_or(0);
+  let (amz_date, date_stamp) = format_amz_datetime_utc(now_secs);
+  let rand_s: String = Uuid::new_v4().simple().to_string().chars().take(11).collect();
+
+  let mut apply_q = BTreeMap::new();
+  apply_q.insert("Action".to_string(), "ApplyImageUpload".to_string());
+  apply_q.insert("FileExtension".to_string(), format!(".{ext}"));
+  apply_q.insert("FileSize".to_string(), data.len().to_string());
+  apply_q.insert("ServiceId".to_string(), auth.service_id.clone());
+  apply_q.insert("Version".to_string(), XIAODOU_IMAGEX_VERSION.to_string());
+  apply_q.insert("s".to_string(), rand_s);
+
+  let apply_headers = aws4_sign_request(
+    "GET",
+    &host,
+    "/",
+    &apply_q,
+    &[],
+    XIAODOU_AWS_REGION,
+    "imagex",
+    &auth.access_key,
+    &auth.secret_key,
+    &auth.session_token,
+    &amz_date,
+    &date_stamp,
+  );
+  let apply_url = format!("https://{host}/?{}", build_query_string(&apply_q));
+  let apply_resp = client
+    .get(&apply_url)
+    .headers(apply_headers)
+    .send()
+    .await
+    .map_err(|e| format!("ApplyImageUpload 请求失败: {}", crate::protocol_client::format_reqwest_error(&e)))?;
+  let apply_status = apply_resp.status().as_u16();
+  let apply_text = apply_resp.text().await.unwrap_or_default();
+  if apply_status >= 400 {
+    return Err(format!(
+      "ApplyImageUpload HTTP {apply_status}: {}",
+      apply_text.chars().take(180).collect::<String>()
+    ));
+  }
+  let apply_val: Value = serde_json::from_str(&apply_text)
+    .map_err(|_| format!("ApplyImageUpload 响应非 JSON: {}", apply_text.chars().take(160).collect::<String>()))?;
+  let upload_addr = apply_val
+    .get("Result")
+    .and_then(|r| r.get("UploadAddress"))
+    .ok_or_else(|| format!("ApplyImageUpload 缺少 UploadAddress: {}", apply_text.chars().take(180).collect::<String>()))?;
+  let session_key = upload_addr
+    .get("SessionKey")
+    .and_then(|v| v.as_str())
+    .filter(|s| !s.is_empty())
+    .ok_or_else(|| "ApplyImageUpload 缺少 SessionKey".to_string())?;
+  let upload_node = upload_addr
+    .get("UploadHosts")
+    .and_then(|v| v.as_array())
+    .and_then(|arr| arr.first())
+    .and_then(|v| v.as_str())
+    .filter(|s| !s.is_empty())
+    .ok_or_else(|| "ApplyImageUpload 缺少 UploadHosts".to_string())?;
+  let store_info = upload_addr
+    .get("StoreInfos")
+    .and_then(|v| v.as_array())
+    .and_then(|arr| arr.first())
+    .ok_or_else(|| "ApplyImageUpload 缺少 StoreInfos".to_string())?;
+  let store_uri = store_info
+    .get("StoreUri")
+    .and_then(|v| v.as_str())
+    .filter(|s| !s.is_empty())
+    .ok_or_else(|| "ApplyImageUpload 缺少 StoreUri".to_string())?;
+  let store_auth = store_info
+    .get("Auth")
+    .and_then(|v| v.as_str())
+    .filter(|s| !s.is_empty())
+    .ok_or_else(|| "ApplyImageUpload 缺少 Auth".to_string())?;
+
+  upload_xiaodou_binary(client, upload_node, store_uri, store_auth, data).await?;
+
+  let mut commit_q = BTreeMap::new();
+  commit_q.insert("Action".to_string(), "CommitImageUpload".to_string());
+  commit_q.insert("ServiceId".to_string(), auth.service_id.clone());
+  commit_q.insert("Version".to_string(), XIAODOU_IMAGEX_VERSION.to_string());
+  let commit_body = serde_json::to_vec(&json!({ "SessionKey": session_key }))
+    .map_err(|e| format!("序列化 CommitImageUpload 失败: {e}"))?;
+  let now_secs2 = SystemTime::now()
+    .duration_since(UNIX_EPOCH)
+    .map(|d| d.as_secs())
+    .unwrap_or(now_secs);
+  let (amz_date2, date_stamp2) = format_amz_datetime_utc(now_secs2);
+  let mut commit_headers = aws4_sign_request(
+    "POST",
+    &host,
+    "/",
+    &commit_q,
+    &commit_body,
+    XIAODOU_AWS_REGION,
+    "imagex",
+    &auth.access_key,
+    &auth.secret_key,
+    &auth.session_token,
+    &amz_date2,
+    &date_stamp2,
+  );
+  commit_headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+  let commit_url = format!("https://{host}/?{}", build_query_string(&commit_q));
+  let commit_resp = client
+    .post(&commit_url)
+    .headers(commit_headers)
+    .body(commit_body)
+    .send()
+    .await
+    .map_err(|e| format!("CommitImageUpload 请求失败: {}", crate::protocol_client::format_reqwest_error(&e)))?;
+  let commit_status = commit_resp.status().as_u16();
+  let commit_text = commit_resp.text().await.unwrap_or_default();
+  if commit_status >= 400 {
+    return Err(format!(
+      "CommitImageUpload HTTP {commit_status}: {}",
+      commit_text.chars().take(180).collect::<String>()
+    ));
+  }
+  let commit_val: Value = serde_json::from_str(&commit_text).unwrap_or(Value::Null);
+  let final_uri = commit_val
+    .get("Result")
+    .and_then(|r| r.get("Results"))
+    .and_then(|v| v.as_array())
+    .and_then(|arr| arr.first())
+    .and_then(|it| it.get("Uri"))
+    .and_then(|v| v.as_str())
+    .filter(|s| !s.is_empty())
+    .unwrap_or(store_uri)
+    .to_string();
+  let plugin = commit_val
+    .get("Result")
+    .and_then(|r| r.get("PluginResult"))
+    .and_then(|v| v.as_array())
+    .and_then(|arr| arr.first());
+  let w = plugin
+    .and_then(|p| p.get("ImageWidth"))
+    .and_then(|v| v.as_u64())
+    .unwrap_or(0) as u32;
+  let h = plugin
+    .and_then(|p| p.get("ImageHeight"))
+    .and_then(|v| v.as_u64())
+    .unwrap_or(0) as u32;
+  Ok((final_uri, w, h))
+}
+
+async fn upload_via_vod(
+  client: &reqwest::Client,
+  auth: &XiaodouUploadAuth,
+  data: &[u8],
+) -> Result<(String, String), String> {
+  let host = normalize_upload_host(&auth.upload_host, XIAODOU_VOD_DEFAULT_HOST);
+  let now_secs = SystemTime::now()
+    .duration_since(UNIX_EPOCH)
+    .map(|d| d.as_secs())
+    .unwrap_or(0);
+  let (amz_date, date_stamp) = format_amz_datetime_utc(now_secs);
+  let rand_s: String = Uuid::new_v4().simple().to_string().chars().take(11).collect();
+
+  let mut apply_q = BTreeMap::new();
+  apply_q.insert("Action".to_string(), "ApplyUploadInner".to_string());
+  apply_q.insert("FileSize".to_string(), data.len().to_string());
+  apply_q.insert("FileType".to_string(), "video".to_string());
+  apply_q.insert("IsInner".to_string(), "1".to_string());
+  apply_q.insert("SpaceName".to_string(), auth.service_id.clone());
+  apply_q.insert("Version".to_string(), XIAODOU_VOD_VERSION.to_string());
+  apply_q.insert("s".to_string(), rand_s);
+
+  let apply_headers = aws4_sign_request(
+    "GET",
+    &host,
+    "/",
+    &apply_q,
+    &[],
+    XIAODOU_AWS_REGION,
+    "vod",
+    &auth.access_key,
+    &auth.secret_key,
+    &auth.session_token,
+    &amz_date,
+    &date_stamp,
+  );
+  let apply_url = format!("https://{host}/?{}", build_query_string(&apply_q));
+  let apply_resp = client
+    .get(&apply_url)
+    .headers(apply_headers)
+    .send()
+    .await
+    .map_err(|e| format!("ApplyUploadInner 请求失败: {}", crate::protocol_client::format_reqwest_error(&e)))?;
+  let apply_status = apply_resp.status().as_u16();
+  let apply_text = apply_resp.text().await.unwrap_or_default();
+  if apply_status >= 400 {
+    return Err(format!(
+      "ApplyUploadInner HTTP {apply_status}: {}",
+      apply_text.chars().take(180).collect::<String>()
+    ));
+  }
+  let apply_val: Value = serde_json::from_str(&apply_text)
+    .map_err(|_| format!("ApplyUploadInner 响应非 JSON: {}", apply_text.chars().take(160).collect::<String>()))?;
+  let node = apply_val
+    .get("Result")
+    .and_then(|r| r.get("InnerUploadAddress"))
+    .and_then(|a| a.get("UploadNodes"))
+    .and_then(|v| v.as_array())
+    .and_then(|arr| arr.first())
+    .ok_or_else(|| format!("ApplyUploadInner 缺少 UploadNodes: {}", apply_text.chars().take(180).collect::<String>()))?;
+  let session_key = node
+    .get("SessionKey")
+    .and_then(|v| v.as_str())
+    .filter(|s| !s.is_empty())
+    .ok_or_else(|| "ApplyUploadInner 缺少 SessionKey".to_string())?;
+  let upload_node = node
+    .get("UploadHost")
+    .and_then(|v| v.as_str())
+    .filter(|s| !s.is_empty())
+    .ok_or_else(|| "ApplyUploadInner 缺少 UploadHost".to_string())?;
+  let store_info = node
+    .get("StoreInfos")
+    .and_then(|v| v.as_array())
+    .and_then(|arr| arr.first())
+    .ok_or_else(|| "ApplyUploadInner 缺少 StoreInfos".to_string())?;
+  let store_uri = store_info
+    .get("StoreUri")
+    .and_then(|v| v.as_str())
+    .filter(|s| !s.is_empty())
+    .ok_or_else(|| "ApplyUploadInner 缺少 StoreUri".to_string())?;
+  let store_auth = store_info
+    .get("Auth")
+    .and_then(|v| v.as_str())
+    .filter(|s| !s.is_empty())
+    .ok_or_else(|| "ApplyUploadInner 缺少 Auth".to_string())?;
+
+  upload_xiaodou_binary(client, upload_node, store_uri, store_auth, data).await?;
+
+  let mut commit_q = BTreeMap::new();
+  commit_q.insert("Action".to_string(), "CommitUploadInner".to_string());
+  commit_q.insert("SpaceName".to_string(), auth.service_id.clone());
+  commit_q.insert("Version".to_string(), XIAODOU_VOD_VERSION.to_string());
+  let commit_body = serde_json::to_vec(&json!({
+    "SessionKey": session_key,
+    "Functions": [],
+  }))
+  .map_err(|e| format!("序列化 CommitUploadInner 失败: {e}"))?;
+  let now_secs2 = SystemTime::now()
+    .duration_since(UNIX_EPOCH)
+    .map(|d| d.as_secs())
+    .unwrap_or(now_secs);
+  let (amz_date2, date_stamp2) = format_amz_datetime_utc(now_secs2);
+  let mut commit_headers = aws4_sign_request(
+    "POST",
+    &host,
+    "/",
+    &commit_q,
+    &commit_body,
+    XIAODOU_AWS_REGION,
+    "vod",
+    &auth.access_key,
+    &auth.secret_key,
+    &auth.session_token,
+    &amz_date2,
+    &date_stamp2,
+  );
+  commit_headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+  let commit_url = format!("https://{host}/?{}", build_query_string(&commit_q));
+  let commit_resp = client
+    .post(&commit_url)
+    .headers(commit_headers)
+    .body(commit_body)
+    .send()
+    .await
+    .map_err(|e| format!("CommitUploadInner 请求失败: {}", crate::protocol_client::format_reqwest_error(&e)))?;
+  let commit_status = commit_resp.status().as_u16();
+  let commit_text = commit_resp.text().await.unwrap_or_default();
+  if commit_status >= 400 {
+    return Err(format!(
+      "CommitUploadInner HTTP {commit_status}: {}",
+      commit_text.chars().take(180).collect::<String>()
+    ));
+  }
+  let commit_val: Value = serde_json::from_str(&commit_text).unwrap_or(Value::Null);
+  let vid = commit_val
+    .get("Result")
+    .and_then(|r| r.get("Results"))
+    .and_then(|v| v.as_array())
+    .and_then(|arr| arr.first())
+    .and_then(|it| it.get("Vid"))
+    .and_then(|v| v.as_str())
+    .filter(|s| !s.is_empty())
+    .ok_or_else(|| format!("CommitUploadInner 缺少 Vid: {}", commit_text.chars().take(180).collect::<String>()))?
+    .to_string();
+  Ok((vid, store_uri.to_string()))
+}
+
+async fn register_xiaodou_resource(
+  client: &reqwest::Client,
+  cookie_header: &str,
+  item: &XiaodouUploadedAttachment,
+) {
+  let meta = match item.kind {
+    XiaodouUploadKind::Image => json!({
+      "image_meta": {
+        "data": {
+          "uri": item.uri,
+          "width": item.width,
+          "height": item.height,
+        }
+      }
+    }),
+    XiaodouUploadKind::Video => json!({
+      "video_meta": {
+        "vid": item.vid,
+        "space": item.space,
+      }
+    }),
+    XiaodouUploadKind::File => json!({
+      "file_meta": {
+        "file_name": item.name,
+        "identifier": item.identifier,
+        "md5": item.md5,
+        "size": item.size,
+      }
+    }),
+  };
+  let body = json!({
+    "tenant_id": XIAODOU_RESOURCE_TENANT_ID,
+    "scene_id": item.kind.scene_id(),
+    "resource_list": [{
+      "resource_type": item.kind.resource_type(),
+      "uri": item.uri,
+      "meta": meta,
+    }],
+    "extra": "",
+  });
+  let url = format!(
+    "{XIAODOU_API_ORIGIN}/alice/resource/register?aid={XIAODOU_AID}&device_platform=android&version_code={XIAODOU_VERSION_CODE}"
+  );
+  let _ = client
+    .post(&url)
+    .headers(json_headers(cookie_header, "application/json"))
+    .json(&body)
+    .send()
+    .await;
+}
+
+async fn upload_xiaodou_attachments(
+  client: &reqwest::Client,
+  cookie_header: &str,
+  attachments: &[crate::protocol_client::DirectUploadAttachment],
+) -> Result<Vec<XiaodouUploadedAttachment>, ProtocolOutcome<ProtocolReply>> {
+  let mut uploaded = Vec::new();
+  let mut attempted = 0usize;
+  let mut last_err = String::new();
+  let mut cached_auth: HashMap<&'static str, XiaodouUploadAuth> = HashMap::new();
+
+  for att in attachments {
+    let kind = classify_xiaodou_upload_kind(att);
+    let has_inline_text = att
+      .extracted_text
+      .as_deref()
+      .is_some_and(|s| !s.trim().is_empty());
+    if kind == XiaodouUploadKind::File
+      && crate::doc_extract::is_document_attachment(att)
+      && has_inline_text
+    {
+      continue;
+    }
+    let bytes = match xiaodou_attachment_bytes(att) {
+      Ok(b) if !b.is_empty() => b,
+      Ok(_) => continue,
+      Err(e) => {
+        if !has_inline_text {
+          attempted += 1;
+          last_err = e;
+        }
+        continue;
+      }
+    };
+    attempted += 1;
+    let auth_key = kind.scene_id();
+    let auth = if let Some(existing) = cached_auth.get(&auth_key) {
+      existing.clone()
+    } else {
+      let fetched = fetch_xiaodou_upload_auth(client, cookie_header, kind).await?;
+      cached_auth.insert(auth_key, fetched.clone());
+      fetched
+    };
+    let md5 = md5_hex(&bytes);
+    let identifier = Uuid::new_v4().to_string();
+    let size = bytes.len() as u64;
+    let ext = xiaodou_file_extension(att, kind);
+
+    let uploaded_item = match kind {
+      XiaodouUploadKind::Video => match upload_via_vod(client, &auth, &bytes).await {
+        Ok((vid, resource_uri)) => XiaodouUploadedAttachment {
+          kind,
+          identifier,
+          name: att.name.clone(),
+          size,
+          md5,
+          uri: resource_uri.clone(),
+          vid,
+          width: 0,
+          height: 0,
+          space: auth.service_id.clone(),
+        },
+        Err(e) => {
+          last_err = e;
+          continue;
+        }
+      },
+      XiaodouUploadKind::Image | XiaodouUploadKind::File => {
+        let (probed_w, probed_h) = if kind == XiaodouUploadKind::Image {
+          probe_image_dimensions(&bytes)
+        } else {
+          (0, 0)
+        };
+        match upload_via_imagex(client, &auth, &bytes, &ext).await {
+          Ok((uri, w, h)) => XiaodouUploadedAttachment {
+            kind,
+            identifier,
+            name: att.name.clone(),
+            size,
+            md5,
+            uri,
+            vid: String::new(),
+            width: if w > 0 { w } else { probed_w },
+            height: if h > 0 { h } else { probed_h },
+            space: auth.service_id.clone(),
+          },
+          Err(e) => {
+            last_err = e;
+            continue;
+          }
+        }
+      }
+    };
+    register_xiaodou_resource(client, cookie_header, &uploaded_item).await;
+    uploaded.push(uploaded_item);
+  }
+
+  if attempted > 0 && uploaded.is_empty() {
+    return Err(ProtocolOutcome::FallbackWebView(format!(
+      "小豆上传附件失败: {last_err}"
+    )));
+  }
+  Ok(uploaded)
+}
+
+fn build_xiaodou_content_blocks(
+  prompt: &str,
+  text_block_id: &str,
+  uploaded: &[XiaodouUploadedAttachment],
+) -> Vec<Value> {
+  let mut blocks = Vec::new();
+  if !uploaded.is_empty() {
+    let items: Vec<Value> = uploaded
+      .iter()
+      .map(|item| match item.kind {
+        XiaodouUploadKind::Image => json!({
+          "type": 1,
+          "identifier": item.identifier,
+          "image": {
+            "uri": item.uri,
+            "image_ori": {
+              "url": "",
+              "width": item.width,
+              "height": item.height
+            },
+            "md5": item.md5
+          },
+          "upload_status": 1,
+          "parse_state": 1,
+          "review_state": 1,
+          "progress": 100
+        }),
+        XiaodouUploadKind::Video => json!({
+          "type": 2,
+          "identifier": item.identifier,
+          "media": {
+            "media_type": 2,
+            "vid": item.vid,
+            "duration": 0.0,
+            "size": item.size,
+            "name": item.name,
+            "md5": item.md5,
+            "resource_uri": item.uri
+          },
+          "upload_status": 1,
+          "parse_state": 1,
+          "review_state": 1,
+          "progress": 100
+        }),
+        XiaodouUploadKind::File => json!({
+          "type": 3,
+          "identifier": item.identifier,
+          "file": {
+            "file_type": 0,
+            "name": item.name,
+            "uri": item.uri,
+            "size": item.size,
+            "md5": item.md5
+          },
+          "upload_status": 1,
+          "parse_state": 1,
+          "review_state": 1,
+          "progress": 100
+        }),
+      })
+      .collect();
+    blocks.push(json!({
+      "block_type": 10052,
+      "content": {
+        "attachment_block": {
+          "attachments": items
+        }
+      },
+      "block_id": Uuid::new_v4().to_string(),
+      "parent_id": "",
+      "meta_info": [],
+      "append_fields": []
+    }));
+  }
+  blocks.push(json!({
+    "block_type": 10000,
+    "content": { "text_block": { "text": prompt } },
+    "block_id": text_block_id,
+    "parent_id": "",
+    "meta_info": [],
+    "append_fields": []
+  }));
+  blocks
+}
 
 #[derive(Debug, Clone)]
 pub struct XiaodouAccountStatus {
@@ -349,10 +1588,21 @@ pub async fn fetch_account_status(
     Err(e) => return ProtocolOutcome::FallbackWebView(format!("小豆身份校验请求失败: {e}")),
   };
   let status = resp.status().as_u16();
+  let body_text = resp.text().await.unwrap_or_default();
+  if crate::protocol_client::is_proxy_or_waf_html_error(status, &body_text) {
+    return ProtocolOutcome::FallbackWebView(format!(
+      "代理或网络访问异常 (HTTP {status})，请检查代理节点"
+    ));
+  }
   if status == 401 || status == 403 {
     return ProtocolOutcome::NeedsAuth(format!("小豆登录态已失效 (HTTP {status})"));
   }
-  let info_val: Value = match resp.json().await {
+  if !(200..300).contains(&status) {
+    return ProtocolOutcome::FallbackWebView(format!(
+      "小豆账户接口 HTTP {status}，请检查代理或稍后重试"
+    ));
+  }
+  let info_val: Value = match serde_json::from_str(&body_text) {
     Ok(v) => v,
     Err(e) => return ProtocolOutcome::FallbackWebView(format!("解析小豆账户信息失败: {e}")),
   };
@@ -739,18 +1989,90 @@ fn first_nonempty_str<'a>(map: &'a serde_json::Map<String, Value>, keys: &[&str]
   None
 }
 
+fn decode_possible_base64_http_url(raw: &str) -> Option<String> {
+  use base64::Engine as _;
+  let trimmed = raw.trim();
+  if trimmed.is_empty() {
+    return None;
+  }
+  let low = trimmed.to_ascii_lowercase();
+  if low.starts_with("https://") || low.starts_with("http://") || low.starts_with("data:") {
+    return Some(trimmed.to_string());
+  }
+  if trimmed.len() < 12
+    || !trimmed
+      .bytes()
+      .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'-' | b'_' | b'='))
+  {
+    return None;
+  }
+  let normalized = trimmed.replace('-', "+").replace('_', "/");
+  let pad = (4 - (normalized.len() % 4)) % 4;
+  let padded = format!("{normalized}{}", "=".repeat(pad));
+  let bytes = base64::engine::general_purpose::STANDARD
+    .decode(padded.as_bytes())
+    .or_else(|_| base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(trimmed.as_bytes()))
+    .ok()?;
+  let decoded = String::from_utf8(bytes).ok()?;
+  let dec_trimmed = decoded.trim();
+  let dec_low = dec_trimmed.to_ascii_lowercase();
+  if (dec_low.starts_with("https://") || dec_low.starts_with("http://"))
+    && !dec_trimmed.chars().any(|c| c.is_control() || c.is_whitespace())
+  {
+    Some(dec_trimmed.to_string())
+  } else {
+    None
+  }
+}
+
+fn first_url_from_container(val: &Value) -> Option<String> {
+  match val {
+    Value::String(s) => decode_possible_base64_http_url(s),
+    Value::Array(arr) => arr.iter().find_map(first_url_from_container),
+    Value::Object(obj) => {
+      for k in [
+        "main_url",
+        "url",
+        "origin_url",
+        "raw_url",
+        "play_url",
+        "video_url",
+        "backup_url",
+        "backup_url_1",
+      ] {
+        if let Some(s) = obj.get(k).and_then(|v| v.as_str()) {
+          if let Some(u) = decode_possible_base64_http_url(s) {
+            return Some(u);
+          }
+        }
+      }
+      if let Some(list) = obj.get("url_list").and_then(|v| v.as_array()) {
+        for item in list {
+          if let Some(s) = item.as_str() {
+            if let Some(u) = decode_possible_base64_http_url(s) {
+              return Some(u);
+            }
+          }
+        }
+      }
+      None
+    }
+    _ => None,
+  }
+}
+
 pub(crate) fn collect_xiaodou_media_from_value(
   val: &Value,
   out: &mut Vec<GroupMediaAttachment>,
   depth: u8,
 ) {
-  if depth > 10 || out.len() >= 16 {
+  if depth > 24 || out.len() >= 16 {
     return;
   }
   match val {
     Value::String(s) => {
       let t = s.trim();
-      if (t.starts_with('{') || t.starts_with('[')) && t.len() <= 200_000 {
+      if (t.starts_with('{') || t.starts_with('[')) && t.len() <= 500_000 {
         if let Ok(parsed) = serde_json::from_str::<Value>(t) {
           collect_xiaodou_media_from_value(&parsed, out, depth + 1);
         }
@@ -767,42 +2089,75 @@ pub(crate) fn collect_xiaodou_media_from_value(
       let mime = first_nonempty_str(map, &["mime_type", "mimeType", "content_type"])
         .map(ToString::to_string);
 
-      // Video URLs (highest priority over fallback poster images if same object, though both can be extracted carefully)
-      for vkey in ["main_url", "video_url", "play_url", "backup_url"] {
-        if let Some(u) = map.get(vkey).and_then(|v| v.as_str()) {
-          push_unique_xiaodou_media(out, u, "video", mime.clone(), label.clone());
+      let mut picked_video = false;
+      for vkey in [
+        "main_url",
+        "video_url",
+        "play_url",
+        "main_play_url",
+        "mp4_url",
+        "hls_url",
+        "backup_url",
+        "backup_url_1",
+        "backup_play_url",
+      ] {
+        if let Some(raw_u) = map.get(vkey).and_then(|v| v.as_str()) {
+          if let Some(u) = decode_possible_base64_http_url(raw_u) {
+            push_unique_xiaodou_media(out, &u, "video", mime.clone(), label.clone());
+            picked_video = true;
+          }
         }
       }
-
-      // Image URLs (prefer original/raw over preview/thumb when inside same block)
-      let raw_img_url = first_nonempty_str(
-        map,
-        &[
-          "origin_image_url",
-          "origin_url",
-          "raw_url",
-          "image_url",
-        ],
-      );
-      let mut picked_image_ori = false;
-      if let Some(u) = raw_img_url {
-        push_unique_xiaodou_media(out, u, "image", mime.clone(), label.clone());
-        picked_image_ori = true;
-      } else {
-        for subkey in ["image_ori", "image_raw", "image_preview"] {
-          if let Some(sub_url) = map
-            .get(subkey)
-            .and_then(|v| v.get("url"))
-            .and_then(|v| v.as_str())
-          {
-            push_unique_xiaodou_media(out, sub_url, "image", mime.clone(), label.clone());
-            picked_image_ori = subkey != "image_preview";
-            break;
+      for subkey in [
+        "video_ori_raw",
+        "video_ori",
+        "video_raw",
+        "play_info",
+        "play_addr",
+        "play_addr_h264",
+        "play_addr_bytevc1",
+        "download_addr",
+        "video_preview",
+      ] {
+        if let Some(sub_val) = map.get(subkey) {
+          if let Some(sub_url) = first_url_from_container(sub_val) {
+            push_unique_xiaodou_media(out, &sub_url, "video", mime.clone(), label.clone());
+            picked_video = true;
+            if subkey != "video_preview" {
+              break;
+            }
           }
         }
       }
 
-      // Generic file / document URLs
+      let mut picked_image_ori = false;
+      for ikey in [
+        "origin_image_url",
+        "origin_url",
+        "ori_url",
+        "raw_url",
+        "image_url",
+        "large_url",
+        "display_url",
+      ] {
+        if let Some(u) = map.get(ikey).and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()) {
+          push_unique_xiaodou_media(out, u, "image", mime.clone(), label.clone());
+          picked_image_ori = true;
+          break;
+        }
+      }
+      if !picked_image_ori {
+        for subkey in ["image_ori_raw", "image_ori", "image_raw", "image_preview"] {
+          if let Some(sub_val) = map.get(subkey) {
+            if let Some(sub_url) = first_url_from_container(sub_val) {
+              push_unique_xiaodou_media(out, &sub_url, "image", mime.clone(), label.clone());
+              picked_image_ori = subkey != "image_preview";
+              break;
+            }
+          }
+        }
+      }
+
       for fkey in ["download_url", "file_url"] {
         if let Some(u) = map.get(fkey).and_then(|v| v.as_str()) {
           let kind = classify_media_kind(u, mime.as_deref(), label.as_deref());
@@ -810,8 +2165,16 @@ pub(crate) fn collect_xiaodou_media_from_value(
         }
       }
 
-      // Contextual `url` on explicit media/attachment containers (ignoring user/bot avatars and web citations)
-      if let Some(u) = map.get("url").and_then(|v| v.as_str()) {
+      let fallback_url = map
+        .get("url")
+        .and_then(|v| v.as_str())
+        .or_else(|| {
+          map
+            .get("url_list")
+            .and_then(|v| v.as_array())
+            .and_then(|a| a.iter().find_map(|x| x.as_str()))
+        });
+      if let Some(u) = fallback_url {
         let lower_u = u.trim().to_ascii_lowercase();
         let explicit_file_name = first_nonempty_str(map, &["file_name", "filename"]);
         let has_file_meta = explicit_file_name.is_some()
@@ -822,6 +2185,7 @@ pub(crate) fn collect_xiaodou_media_from_value(
         if (has_file_meta || kind != "file")
           && !lower_u.contains("avatar")
           && !lower_u.contains("headimg")
+          && !lower_u.contains("/icon")
         {
           push_unique_xiaodou_media(out, u, kind, mime.clone(), label.clone());
         }
@@ -837,6 +2201,11 @@ pub(crate) fn collect_xiaodou_media_from_value(
               kl.as_str(),
               "image_preview" | "image_thumb" | "thumb_url" | "preview_url"
             ))
+          || (picked_video
+            && matches!(
+              kl.as_str(),
+              "video_preview" | "cover" | "poster" | "first_frame"
+            ))
         {
           continue;
         }
@@ -844,6 +2213,78 @@ pub(crate) fn collect_xiaodou_media_from_value(
       }
     }
     _ => {}
+  }
+}
+
+fn detect_xiaodou_media_creation_hint(val: &Value, depth: u8) -> (bool, bool) {
+  if depth > 8 {
+    return (false, false);
+  }
+  match val {
+    Value::String(s) => {
+      let t = s.trim();
+      if (t.starts_with('{') || t.starts_with('[')) && t.len() <= 200_000 {
+        if let Ok(parsed) = serde_json::from_str::<Value>(t) {
+          return detect_xiaodou_media_creation_hint(&parsed, depth + 1);
+        }
+      }
+      (false, false)
+    }
+    Value::Array(arr) => {
+      let mut any_m = false;
+      let mut any_v = false;
+      for item in arr {
+        let (m, v) = detect_xiaodou_media_creation_hint(item, depth + 1);
+        any_m |= m;
+        any_v |= v;
+        if any_v {
+          break;
+        }
+      }
+      (any_m, any_v)
+    }
+    Value::Object(map) => {
+      let mut any_m = false;
+      let mut any_v = false;
+      if let Some(bt) = map.get("block_type").and_then(|v| v.as_i64()) {
+        if matches!(bt, 2010 | 2014 | 2074 | 2075 | 2080) {
+          any_m = true;
+          if matches!(bt, 2075 | 2080) {
+            any_v = true;
+          }
+        }
+      }
+      for key in [
+        "creation_block",
+        "image_block",
+        "video_block",
+        "creations",
+        "image_ori",
+        "image_ori_raw",
+        "video_ori",
+        "play_info",
+        "video_info",
+        "video_model",
+        "gen_image",
+        "gen_video",
+      ] {
+        if map.contains_key(key) {
+          any_m = true;
+          if matches!(key, "video_block" | "video_ori" | "play_info" | "video_info" | "video_model" | "gen_video") {
+            any_v = true;
+          }
+        }
+      }
+      for key in ["patch_op", "patch_value", "message", "content_block", "content"] {
+        if let Some(child) = map.get(key) {
+          let (m, v) = detect_xiaodou_media_creation_hint(child, depth + 1);
+          any_m |= m;
+          any_v |= v;
+        }
+      }
+      (any_m, any_v)
+    }
+    _ => (false, false),
   }
 }
 
@@ -855,6 +2296,8 @@ pub struct XiaodouSseAccumulator {
   blocks: HashMap<String, XiaodouAccBlock>,
   full_text: String,
   pub media: Vec<GroupMediaAttachment>,
+  pub saw_media_creation: bool,
+  pub saw_video_creation: bool,
   pub finished: bool,
   pub error_code: Option<i64>,
   pub error_msg: Option<String>,
@@ -865,7 +2308,35 @@ impl XiaodouSseAccumulator {
     Self::default()
   }
 
-  fn upsert_block_text(&mut self, block_id: &str, text: &str, overwrite: bool) {
+  fn drop_synthetic_fallback_buckets(&mut self, block_id: &str) {
+    if block_id != "message" && block_id != "root_blocks" {
+      self.blocks.remove("message");
+      self.blocks.remove("root_blocks");
+      self.block_order.retain(|id| id != "message" && id != "root_blocks");
+    }
+  }
+
+  fn resolve_fallback_block_id(&self, raw_id: &str) -> String {
+    let trimmed = raw_id.trim();
+    if !trimmed.is_empty() {
+      return trimmed.to_string();
+    }
+    self
+      .block_order
+      .iter()
+      .rev()
+      .find(|id| id.as_str() != "message" && id.as_str() != "root_blocks")
+      .cloned()
+      .unwrap_or_else(|| "__default__".to_string())
+  }
+
+  fn upsert_block_text(
+    &mut self,
+    block_id: &str,
+    text: &str,
+    overwrite: bool,
+    allow_prefix_replace: bool,
+  ) {
     if text.is_empty() {
       return;
     }
@@ -874,20 +2345,32 @@ impl XiaodouSseAccumulator {
     } else {
       block_id.trim().to_string()
     };
+    self.drop_synthetic_fallback_buckets(&key);
     if !self.block_order.contains(&key) {
       self.block_order.push(key.clone());
     }
     let entry = self.blocks.entry(key).or_default();
     if overwrite || entry.content.is_empty() {
       entry.content = text.to_string();
-    } else if text.starts_with(entry.content.as_str()) && text.len() >= entry.content.len() {
+    } else if allow_prefix_replace
+      && entry.content.chars().count() >= 2
+      && text.starts_with(entry.content.as_str())
+      && text.len() >= entry.content.len()
+    {
       entry.content = text.to_string();
     } else {
       entry.content.push_str(text);
     }
   }
 
-  fn upsert_code_block(&mut self, block_id: &str, lang: &str, code: &str, overwrite: bool) {
+  fn upsert_code_block(
+    &mut self,
+    block_id: &str,
+    lang: &str,
+    code: &str,
+    overwrite: bool,
+    allow_prefix_replace: bool,
+  ) {
     if code.is_empty() && lang.trim().is_empty() {
       return;
     }
@@ -896,6 +2379,7 @@ impl XiaodouSseAccumulator {
     } else {
       block_id.trim().to_string()
     };
+    self.drop_synthetic_fallback_buckets(&key);
     if !self.block_order.contains(&key) {
       self.block_order.push(key.clone());
     }
@@ -909,10 +2393,62 @@ impl XiaodouSseAccumulator {
     }
     if overwrite || entry.content.is_empty() {
       entry.content = code.to_string();
-    } else if code.starts_with(entry.content.as_str()) && code.len() >= entry.content.len() {
+    } else if allow_prefix_replace
+      && entry.content.chars().count() >= 2
+      && code.starts_with(entry.content.as_str())
+      && code.len() >= entry.content.len()
+    {
       entry.content = code.to_string();
     } else {
       entry.content.push_str(code);
+    }
+  }
+
+  fn apply_content_blocks(
+    &mut self,
+    blocks: &[Value],
+    overwrite_if_longer: bool,
+    allow_prefix_replace: bool,
+  ) {
+    for (idx, b) in blocks.iter().enumerate() {
+      let bid = b
+        .get("block_id")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string)
+        .unwrap_or_else(|| format!("block_{idx}"));
+      let existing_len = self
+        .blocks
+        .get(&bid)
+        .map(|e| e.content.chars().count())
+        .unwrap_or(0);
+      let b_content = b.get("content").unwrap_or(&Value::Null);
+      if let Some(cb) = b_content.get("code_block").or_else(|| b.get("code_block")) {
+        let lang = cb.get("language").and_then(|v| v.as_str()).unwrap_or("");
+        let code = cb.get("code").and_then(|v| v.as_str()).unwrap_or("");
+        if !overwrite_if_longer || code.chars().count() >= existing_len {
+          self.upsert_code_block(&bid, lang, code, overwrite_if_longer, allow_prefix_replace);
+        }
+      } else if let Some(s) = b_content.as_str().map(str::trim).filter(|s| s.starts_with('{')) {
+        if let Ok(j) = serde_json::from_str::<Value>(s) {
+          if let Some(code) = j.get("code").and_then(|v| v.as_str()) {
+            let lang = j.get("language").and_then(|v| v.as_str()).unwrap_or("");
+            if !overwrite_if_longer || code.chars().count() >= existing_len {
+              self.upsert_code_block(&bid, lang, code, overwrite_if_longer, allow_prefix_replace);
+            }
+            continue;
+          }
+        }
+        let btxt = extract_text_from_blocks(std::slice::from_ref(b));
+        if !btxt.is_empty() && (!overwrite_if_longer || btxt.chars().count() >= existing_len) {
+          self.upsert_block_text(&bid, &btxt, overwrite_if_longer, allow_prefix_replace);
+        }
+      } else {
+        let btxt = extract_text_from_blocks(std::slice::from_ref(b));
+        if !btxt.is_empty() && (!overwrite_if_longer || btxt.chars().count() >= existing_len) {
+          self.upsert_block_text(&bid, &btxt, overwrite_if_longer, allow_prefix_replace);
+        }
+      }
     }
   }
 
@@ -1026,6 +2562,9 @@ impl XiaodouSseAccumulator {
       if msg_obj.get("user_type").and_then(|v| v.as_i64()) == Some(2)
         || user_type.is_none()
       {
+        let (hm, hv) = detect_xiaodou_media_creation_hint(msg_obj, 0);
+        self.saw_media_creation |= hm;
+        self.saw_video_creation |= hv;
         collect_xiaodou_media_from_value(msg_obj, &mut self.media, 0);
         let txt = extract_text_from_message_obj(msg_obj);
         if !txt.trim().is_empty()
@@ -1034,107 +2573,45 @@ impl XiaodouSseAccumulator {
           self.full_text = txt;
         }
         if let Some(blocks) = msg_obj.get("content_block").and_then(|v| v.as_array()) {
-          for (idx, b) in blocks.iter().enumerate() {
-            let bid = b
-              .get("block_id")
-              .and_then(|v| v.as_str())
-              .filter(|s| !s.is_empty())
-              .map(ToString::to_string)
-              .unwrap_or_else(|| format!("block_{idx}"));
-            let existing_len = self
-              .blocks
-              .get(&bid)
-              .map(|e| e.content.chars().count())
-              .unwrap_or(0);
-            let b_content = b.get("content").unwrap_or(&Value::Null);
-            if let Some(cb) = b_content.get("code_block").or_else(|| b.get("code_block")) {
-              let lang = cb.get("language").and_then(|v| v.as_str()).unwrap_or("");
-              let code = cb.get("code").and_then(|v| v.as_str()).unwrap_or("");
-              if code.chars().count() >= existing_len {
-                self.upsert_code_block(&bid, lang, code, true);
-              }
-            } else if let Some(s) = b_content.as_str().map(str::trim).filter(|s| s.starts_with('{')) {
-              if let Ok(j) = serde_json::from_str::<Value>(s) {
-                if let Some(code) = j.get("code").and_then(|v| v.as_str()) {
-                  let lang = j.get("language").and_then(|v| v.as_str()).unwrap_or("");
-                  if code.chars().count() >= existing_len {
-                    self.upsert_code_block(&bid, lang, code, true);
-                  }
-                  continue;
-                }
-              }
-              let btxt = extract_text_from_blocks(std::slice::from_ref(b));
-              if !btxt.is_empty() && btxt.chars().count() >= existing_len {
-                self.upsert_block_text(&bid, &btxt, true);
-              }
-            } else {
-              let btxt = extract_text_from_blocks(std::slice::from_ref(b));
-              if !btxt.is_empty() && btxt.chars().count() >= existing_len {
-                self.upsert_block_text(&bid, &btxt, true);
-              }
-            }
-          }
+          self.apply_content_blocks(blocks, true, true);
         }
       }
       return self.combined_text() != before;
     }
 
+    let (hm, hv) = detect_xiaodou_media_creation_hint(&val, 0);
+    self.saw_media_creation |= hm;
+    self.saw_video_creation |= hv;
     collect_xiaodou_media_from_value(&val, &mut self.media, 0);
 
+    let mut handled_patch = false;
     if let Some(patches) = val.get("patch_op").and_then(|v| v.as_array()) {
       for p in patches {
-        let _patch_type = p.get("patch_type").and_then(|v| v.as_i64()).unwrap_or(0);
+        handled_patch = true;
+        let patch_type = p.get("patch_type").and_then(|v| v.as_i64()).unwrap_or(0);
         let overwrite = false;
+        let allow_prefix_replace = patch_type != 1;
         let pv = p.get("patch_value").unwrap_or(&Value::Null);
-        let top_block_id = p
-          .get("patch_object")
-          .and_then(|v| v.as_str())
-          .unwrap_or("");
+        let top_block_id = self.resolve_fallback_block_id(
+          p.get("patch_object")
+            .and_then(|v| v.as_str())
+            .unwrap_or(""),
+        );
 
         if let Some(blocks) = pv.get("content_block").and_then(|v| v.as_array()) {
-          for (idx, b) in blocks.iter().enumerate() {
-            let bid = b
-              .get("block_id")
-              .and_then(|v| v.as_str())
-              .filter(|s| !s.is_empty())
-              .map(ToString::to_string)
-              .unwrap_or_else(|| format!("block_{idx}"));
-            let b_content = b.get("content").unwrap_or(&Value::Null);
-            if let Some(cb) = b_content.get("code_block").or_else(|| b.get("code_block")) {
-              let lang = cb.get("language").and_then(|v| v.as_str()).unwrap_or("");
-              let code = cb.get("code").and_then(|v| v.as_str()).unwrap_or("");
-              self.upsert_code_block(&bid, lang, code, overwrite);
-            } else if let Some(s) = b_content.as_str().map(str::trim).filter(|s| s.starts_with('{')) {
-              if let Ok(j) = serde_json::from_str::<Value>(s) {
-                if let Some(code) = j.get("code").and_then(|v| v.as_str()) {
-                  let lang = j.get("language").and_then(|v| v.as_str()).unwrap_or("");
-                  self.upsert_code_block(&bid, lang, code, overwrite);
-                  continue;
-                }
-              }
-              let txt = extract_text_from_blocks(std::slice::from_ref(b));
-              if !txt.is_empty() {
-                self.upsert_block_text(&bid, &txt, overwrite);
-              }
-            } else {
-              let txt = extract_text_from_blocks(std::slice::from_ref(b));
-              if !txt.is_empty() {
-                self.upsert_block_text(&bid, &txt, overwrite);
-              }
-            }
-          }
+          self.apply_content_blocks(blocks, overwrite, allow_prefix_replace);
         }
         if let Some(txt) = pv
           .get("text_block")
           .and_then(|t| t.get("text"))
           .and_then(|v| v.as_str())
         {
-          self.upsert_block_text(top_block_id, txt, overwrite);
+          self.upsert_block_text(&top_block_id, txt, overwrite, allow_prefix_replace);
         }
         if let Some(cb) = pv.get("code_block") {
           let lang = cb.get("language").and_then(|v| v.as_str()).unwrap_or("");
           let code = cb.get("code").and_then(|v| v.as_str()).unwrap_or("");
-          self.upsert_code_block(top_block_id, lang, code, overwrite);
+          self.upsert_code_block(&top_block_id, lang, code, overwrite, allow_prefix_replace);
         }
         if let Some(content_val) = pv.get("content") {
           if let Some(s) = content_val.as_str() {
@@ -1142,48 +2619,68 @@ impl XiaodouSseAccumulator {
               if let Ok(j) = serde_json::from_str::<Value>(s) {
                 if let Some(code) = j.get("code").and_then(|v| v.as_str()) {
                   let lang = j.get("language").and_then(|v| v.as_str()).unwrap_or("");
-                  self.upsert_code_block(top_block_id, lang, code, overwrite);
+                  self.upsert_code_block(&top_block_id, lang, code, overwrite, allow_prefix_replace);
                 } else if let Some(t) = j.get("text").and_then(|v| v.as_str()).filter(|t| !t.is_empty()) {
-                  self.upsert_block_text(top_block_id, t, overwrite);
+                  self.upsert_block_text(&top_block_id, t, overwrite, allow_prefix_replace);
                 }
               }
             } else if !s.is_empty() {
-              self.upsert_block_text(top_block_id, s, overwrite);
+              self.upsert_block_text(&top_block_id, s, overwrite, allow_prefix_replace);
             }
           } else if let Some(cb) = content_val.get("code_block") {
             let lang = cb.get("language").and_then(|v| v.as_str()).unwrap_or("");
             let code = cb.get("code").and_then(|v| v.as_str()).unwrap_or("");
-            self.upsert_code_block(top_block_id, lang, code, overwrite);
+            self.upsert_code_block(&top_block_id, lang, code, overwrite, allow_prefix_replace);
           } else if let Some(t) = content_val
             .get("text_block")
             .and_then(|tb| tb.get("text"))
             .and_then(|v| v.as_str())
           {
-            self.upsert_block_text(top_block_id, t, overwrite);
+            self.upsert_block_text(&top_block_id, t, overwrite, allow_prefix_replace);
           } else if let Some(t) = content_val.get("content").and_then(|v| v.as_str()) {
-            self.upsert_block_text(top_block_id, t, overwrite);
+            self.upsert_block_text(&top_block_id, t, overwrite, allow_prefix_replace);
           }
         }
       }
     }
 
-    if let Some(msg_obj) = val.get("message") {
-      if msg_obj.get("user_type").and_then(|v| v.as_i64()) != Some(1) {
-        let txt = extract_text_from_message_obj(msg_obj);
-        if !txt.trim().is_empty() {
-          self.upsert_block_text("message", &txt, false);
+    if !handled_patch {
+      if let Some(msg_obj) = val.get("message") {
+        if msg_obj.get("user_type").and_then(|v| v.as_i64()) != Some(1) {
+          if let Some(blocks) = msg_obj.get("content_block").and_then(|v| v.as_array()) {
+            self.apply_content_blocks(blocks, true, true);
+          } else if self.blocks.is_empty() {
+            let txt = extract_text_from_message_obj(msg_obj);
+            if !txt.trim().is_empty() {
+              self.upsert_block_text("message", &txt, false, true);
+            }
+          }
         }
       }
-    }
 
-    if let Some(blocks) = val.get("content_block").and_then(|v| v.as_array()) {
-      let txt = extract_text_from_blocks(blocks);
-      if !txt.is_empty() {
-        self.upsert_block_text("root_blocks", &txt, false);
+      if let Some(blocks) = val.get("content_block").and_then(|v| v.as_array()) {
+        self.apply_content_blocks(blocks, false, false);
       }
     }
 
     self.combined_text() != before
+  }
+}
+
+fn merge_distinct_text_segment(target: &mut String, segment: &str) {
+  let clean = segment.trim();
+  if clean.is_empty() {
+    return;
+  }
+  if target.is_empty() {
+    *target = clean.to_string();
+  } else if target.contains(clean) {
+    return;
+  } else if clean.contains(target.as_str()) {
+    *target = clean.to_string();
+  } else {
+    target.push_str("\n\n");
+    target.push_str(clean);
   }
 }
 
@@ -1193,6 +2690,8 @@ fn find_assistant_reply_in_recent(
   target_conv_id: Option<&str>,
   started_sec: i64,
 ) -> Option<(String, Vec<GroupMediaAttachment>)> {
+  let mut merged_text = String::new();
+  let mut all_media: Vec<GroupMediaAttachment> = Vec::new();
   for msg in messages {
     if msg.get("user_type").and_then(|v| v.as_i64()) != Some(2) {
       continue;
@@ -1213,14 +2712,120 @@ fn find_assistant_reply_in_recent(
     let matches_time = create_time >= started_sec.saturating_sub(2);
     if matches_qid || matches_time {
       let txt = extract_text_from_message_obj(msg);
-      let mut recent_media = Vec::new();
-      collect_xiaodou_media_from_value(msg, &mut recent_media, 0);
-      if !txt.trim().is_empty() || !recent_media.is_empty() {
-        return Some((txt.trim().to_string(), recent_media));
+      merge_distinct_text_segment(&mut merged_text, &txt);
+      collect_xiaodou_media_from_value(msg, &mut all_media, 0);
+      for item in extract_markdown_media(&txt) {
+        if !all_media.iter().any(|m| m.url == item.url) {
+          all_media.push(item);
+        }
       }
     }
   }
-  None
+  if !merged_text.trim().is_empty() || !all_media.is_empty() {
+    Some((merged_text.trim().to_string(), all_media))
+  } else {
+    None
+  }
+}
+
+pub async fn fetch_latest_reply_for_thread(
+  proxy_url: Option<&url::Url>,
+  cookie_header: &str,
+  thread_url: Option<&str>,
+) -> ProtocolOutcome<ProtocolReply> {
+  if extract_xiaodou_session(cookie_header).is_none() {
+    return ProtocolOutcome::NeedsAuth("缺少小豆（豆包）登录 Cookie".to_string());
+  }
+  let client = match build_protocol_http_client(proxy_url, 30) {
+    Ok(c) => c,
+    Err(e) => return ProtocolOutcome::FallbackWebView(e),
+  };
+  let snap = match pull_recent_conv(&client, proxy_url, cookie_header, 16).await {
+    ProtocolOutcome::Ok(s) => s,
+    ProtocolOutcome::NeedsAuth(msg) => return ProtocolOutcome::NeedsAuth(msg),
+    ProtocolOutcome::FallbackWebView(err) => return ProtocolOutcome::FallbackWebView(err),
+    ProtocolOutcome::NeedsApproval { .. } => {
+      return ProtocolOutcome::FallbackWebView("意外的审批状态".to_string());
+    }
+  };
+  let target_cid = thread_url.and_then(parse_xiaodou_conv_id_from_thread_url);
+  let candidates: Vec<&Value> = snap
+    .messages
+    .iter()
+    .filter(|m| m.get("user_type").and_then(|v| v.as_i64()) == Some(2))
+    .filter(|m| {
+      if let Some(ref cid) = target_cid {
+        let mc = m
+          .get("conversation_id")
+          .and_then(|v| v.as_str())
+          .map(str::trim)
+          .unwrap_or("");
+        mc.is_empty() || mc == cid
+      } else {
+        true
+      }
+    })
+    .collect();
+  let Some(newest) = candidates
+    .iter()
+    .copied()
+    .max_by_key(|m| m.get("create_time").and_then(|v| v.as_i64()).unwrap_or(0))
+  else {
+    return ProtocolOutcome::FallbackWebView("未在小豆会话中找到可同步的回复".to_string());
+  };
+  let newest_rid = newest
+    .get("reply_id")
+    .and_then(|v| v.as_str())
+    .map(str::trim)
+    .filter(|s| !s.is_empty());
+  let newest_ts = newest
+    .get("create_time")
+    .and_then(|v| v.as_i64())
+    .unwrap_or(0);
+  let mut merged_text = String::new();
+  let mut all_media: Vec<GroupMediaAttachment> = Vec::new();
+  for m in candidates {
+    let rid = m.get("reply_id").and_then(|v| v.as_str()).map(str::trim);
+    let ts = m.get("create_time").and_then(|v| v.as_i64()).unwrap_or(0);
+    let same_turn = match newest_rid {
+      Some(nr) => rid == Some(nr) || (newest_ts > 0 && ts >= newest_ts.saturating_sub(15)),
+      None => newest_ts == 0 || ts >= newest_ts.saturating_sub(15),
+    };
+    if !same_turn {
+      continue;
+    }
+    let txt = extract_text_from_message_obj(m);
+    merge_distinct_text_segment(&mut merged_text, &txt);
+    collect_xiaodou_media_from_value(m, &mut all_media, 0);
+    for item in extract_markdown_media(&txt) {
+      if !all_media.iter().any(|existing| existing.url == item.url) {
+        all_media.push(item);
+      }
+    }
+  }
+  if merged_text.trim().is_empty() && all_media.is_empty() {
+    return ProtocolOutcome::FallbackWebView("小豆最新回复暂无可同步内容".to_string());
+  }
+  let conv_id = target_cid
+    .or_else(|| {
+      newest
+        .get("conversation_id")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string)
+    })
+    .unwrap_or(snap.conversation_id);
+  let resolved_thread = if conv_id.is_empty() {
+    None
+  } else {
+    Some(format!("{XIAODOU_WEB_ORIGIN}/chat/{conv_id}"))
+  };
+  ProtocolOutcome::Ok(ProtocolReply {
+    text: merged_text.trim().to_string(),
+    media: all_media,
+    thread_url: resolved_thread,
+  })
 }
 
 pub fn parse_xiaodou_conv_id_from_thread_url(raw: &str) -> Option<String> {
@@ -1262,10 +2867,11 @@ pub async fn send_and_stream_reply(
   progress_tx: Option<tokio::sync::mpsc::UnboundedSender<String>>,
   checkpoint: Option<crate::protocol_client::SubmissionCheckpoint<'_, bool>>,
 ) -> ProtocolOutcome<ProtocolReply> {
-  send_and_stream_reply_in_channel(
+  send_and_stream_reply_with_attachments_in_channel(
     proxy_url,
     cookie_header,
     prompt,
+    &[],
     clear_context,
     None,
     false,
@@ -1275,11 +2881,60 @@ pub async fn send_and_stream_reply(
   .await
 }
 
-#[allow(clippy::too_many_arguments)]
+pub async fn send_and_stream_reply_with_attachments(
+  proxy_url: Option<&url::Url>,
+  cookie_header: &str,
+  prompt: &str,
+  attachments: &[crate::protocol_client::DirectUploadAttachment],
+  clear_context: bool,
+  progress_tx: Option<tokio::sync::mpsc::UnboundedSender<String>>,
+  checkpoint: Option<crate::protocol_client::SubmissionCheckpoint<'_, bool>>,
+) -> ProtocolOutcome<ProtocolReply> {
+  send_and_stream_reply_with_attachments_in_channel(
+    proxy_url,
+    cookie_header,
+    prompt,
+    attachments,
+    clear_context,
+    None,
+    false,
+    progress_tx,
+    checkpoint,
+  )
+  .await
+}
+
+#[allow(clippy::too_many_arguments, dead_code)]
 pub async fn send_and_stream_reply_in_channel(
   proxy_url: Option<&url::Url>,
   cookie_header: &str,
   prompt: &str,
+  clear_context: bool,
+  bound_thread_url: Option<&str>,
+  create_dedicated_channel: bool,
+  progress_tx: Option<tokio::sync::mpsc::UnboundedSender<String>>,
+  checkpoint: Option<crate::protocol_client::SubmissionCheckpoint<'_, bool>>,
+) -> ProtocolOutcome<ProtocolReply> {
+  send_and_stream_reply_with_attachments_in_channel(
+    proxy_url,
+    cookie_header,
+    prompt,
+    &[],
+    clear_context,
+    bound_thread_url,
+    create_dedicated_channel,
+    progress_tx,
+    checkpoint,
+  )
+  .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn send_and_stream_reply_with_attachments_in_channel(
+  proxy_url: Option<&url::Url>,
+  cookie_header: &str,
+  prompt: &str,
+  attachments: &[crate::protocol_client::DirectUploadAttachment],
   clear_context: bool,
   bound_thread_url: Option<&str>,
   create_dedicated_channel: bool,
@@ -1300,6 +2955,15 @@ pub async fn send_and_stream_reply_in_channel(
     ProtocolOutcome::FallbackWebView(err) => return ProtocolOutcome::FallbackWebView(err),
     ProtocolOutcome::NeedsApproval { .. } => {
       return ProtocolOutcome::FallbackWebView("意外的审批状态".to_string());
+    }
+  };
+
+  let uploaded_attachments = if attachments.is_empty() {
+    Vec::new()
+  } else {
+    match upload_xiaodou_attachments(&client, cookie_header, attachments).await {
+      Ok(items) => items,
+      Err(outcome) => return outcome,
     }
   };
 
@@ -1369,18 +3033,12 @@ pub async fn send_and_stream_reply_in_channel(
     option.insert("conversation_init_option".to_string(), json!({}));
   }
 
+  let content_blocks = build_xiaodou_content_blocks(prompt, &block_id, &uploaded_attachments);
   let body = json!({
     "client_meta": Value::Object(client_meta),
     "messages": [{
       "local_message_id": local_msg_id,
-      "content_block": [{
-        "block_type": 10000,
-        "content": { "text_block": { "text": prompt } },
-        "block_id": block_id,
-        "parent_id": "",
-        "meta_info": [],
-        "append_fields": []
-      }],
+      "content_block": content_blocks,
       "message_status": 0
     }],
     "option": Value::Object(option),
@@ -1558,15 +3216,41 @@ pub async fn send_and_stream_reply_in_channel(
       if c.is_empty() { None } else { Some(c) }
     })
     .map(ToString::to_string);
-  if (final_text.is_empty() && collected_media.is_empty()) || stream_errored || !acc.finished {
+  let text_hints_media = collected_media.is_empty()
+    && final_text.chars().count() <= 160
+    && (final_text.contains("正在生成")
+      || final_text.contains("正在为你生成")
+      || final_text.contains("正在为您生成")
+      || final_text.contains("绘制中")
+      || final_text.contains("生成中"));
+  let needs_media_poll =
+    collected_media.is_empty() && (acc.saw_media_creation || text_hints_media);
+  let is_video_wait = acc.saw_video_creation || final_text.contains("视频");
+  if (final_text.is_empty() && collected_media.is_empty())
+    || stream_errored
+    || !acc.finished
+    || needs_media_poll
+  {
     if stream_errored {
       if let Ok(fresh) = crate::protocol_client::build_fresh_http1_protocol_client(proxy_url, 120) {
         client = fresh;
       }
     }
-    for _ in 0..6 {
-      tokio::time::sleep(Duration::from_millis(1500)).await;
-      if let ProtocolOutcome::Ok(snap) = pull_recent_conv(&client, proxy_url, cookie_header, 10).await {
+    let (max_attempts, poll_ms) = if needs_media_poll && is_video_wait {
+      (24usize, 2500u64)
+    } else if needs_media_poll {
+      (12usize, 2000u64)
+    } else {
+      (6usize, 1500u64)
+    };
+    let mut stale_polls = 0usize;
+    for _ in 0..max_attempts {
+      tokio::time::sleep(Duration::from_millis(poll_ms)).await;
+      let prev_text_len = final_text.chars().count();
+      let prev_media_len = collected_media.len();
+      if let ProtocolOutcome::Ok(snap) =
+        pull_recent_conv(&client, proxy_url, cookie_header, 12).await
+      {
         if let Some((found_txt, found_media)) = find_assistant_reply_in_recent(
           &snap.messages,
           acc.question_id.as_deref(),
@@ -1581,11 +3265,26 @@ pub async fn send_and_stream_reply_in_channel(
               collected_media.push(item);
             }
           }
-          break;
+          let done = if needs_media_poll {
+            !collected_media.is_empty()
+          } else {
+            !final_text.is_empty() || !collected_media.is_empty()
+          };
+          if done {
+            break;
+          }
         }
       }
+      if final_text.chars().count() == prev_text_len && collected_media.len() == prev_media_len {
+        stale_polls += 1;
+        if acc.finished && !acc.saw_media_creation && stale_polls >= 4 {
+          break;
+        }
+      } else {
+        stale_polls = 0;
+      }
     }
-  } else if acc.full_text.trim().is_empty() && !final_text.is_empty() {
+  } else if acc.full_text.trim().is_empty() && !final_text.is_empty() && collected_media.is_empty() {
     if let ProtocolOutcome::Ok(snap) = pull_recent_conv(&client, proxy_url, cookie_header, 6).await {
       if let Some((found_txt, found_media)) = find_assistant_reply_in_recent(
         &snap.messages,
@@ -2844,5 +4543,133 @@ mod tests {
     });
     acc.push_event("SSE_REPLY", &patch_delta.to_string());
     assert_eq!(acc.combined_text(), "前半段内容，后半段补充结论");
+  }
+
+  #[test]
+  fn xiaodou_aws4_signature_crc32_and_md5_vectors() {
+    assert_eq!(crc32_hex(b"123456789"), "cbf43926");
+    assert_eq!(md5_hex(b"abc"), "900150983cd24fb0d6963f7d28e17f72");
+    assert_eq!(
+      format_amz_datetime_utc(1_700_000_000),
+      ("20231114T221320Z".to_string(), "20231114".to_string())
+    );
+
+    let mut q = BTreeMap::new();
+    q.insert("Action".to_string(), "ApplyImageUpload".to_string());
+    q.insert("ServiceId".to_string(), "svc1".to_string());
+    let img_h = aws4_sign_request(
+      "GET",
+      "imagex.bytedanceapi.com",
+      "/",
+      &q,
+      &[],
+      "cn-north-1",
+      "imagex",
+      "AKTEST",
+      "SKTEST",
+      "TOKTEST",
+      "20231114T221320Z",
+      "20231114",
+    );
+    let img_auth = img_h
+      .get(reqwest::header::AUTHORIZATION)
+      .unwrap()
+      .to_str()
+      .unwrap();
+    assert!(img_auth.contains("Credential=AKTEST/20231114/cn-north-1/imagex/aws4_request"));
+    assert!(img_auth.contains("Signature="));
+
+    let vod_h = aws4_sign_request(
+      "GET",
+      "vod.bytedanceapi.com",
+      "/",
+      &q,
+      &[],
+      "cn-north-1",
+      "vod",
+      "AKTEST",
+      "SKTEST",
+      "TOKTEST",
+      "20231114T221320Z",
+      "20231114",
+    );
+    let vod_auth = vod_h
+      .get(reqwest::header::AUTHORIZATION)
+      .unwrap()
+      .to_str()
+      .unwrap();
+    assert!(vod_auth.contains("Credential=AKTEST/20231114/cn-north-1/vod/aws4_request"));
+  }
+
+  #[test]
+  fn xiaodou_probe_image_dimensions_and_build_attachment_blocks() {
+    let mut png = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR".to_vec();
+    png.extend_from_slice(&320u32.to_be_bytes());
+    png.extend_from_slice(&240u32.to_be_bytes());
+    assert_eq!(probe_image_dimensions(&png), (320, 240));
+
+    let jpeg = vec![
+      0xff, 0xd8, 0xff, 0xc0, 0x00, 0x11, 0x08, 0x01, 0xe0, 0x02, 0x80, 0x03, 0x01, 0x22, 0x00,
+      0x02, 0x11, 0x01, 0x03, 0x11, 0x01,
+    ];
+    assert_eq!(probe_image_dimensions(&jpeg), (640, 480));
+
+    let uploaded = vec![
+      XiaodouUploadedAttachment {
+        kind: XiaodouUploadKind::Image,
+        identifier: "id-img".to_string(),
+        name: "a.png".to_string(),
+        size: 123,
+        md5: "m1".to_string(),
+        uri: "tos-cn/img1".to_string(),
+        vid: String::new(),
+        width: 320,
+        height: 240,
+        space: "s1".to_string(),
+      },
+      XiaodouUploadedAttachment {
+        kind: XiaodouUploadKind::Video,
+        identifier: "id-vid".to_string(),
+        name: "v.mp4".to_string(),
+        size: 456,
+        md5: "m2".to_string(),
+        uri: "tos-cn/vid1".to_string(),
+        vid: "v0200fg1".to_string(),
+        width: 0,
+        height: 0,
+        space: "s2".to_string(),
+      },
+      XiaodouUploadedAttachment {
+        kind: XiaodouUploadKind::File,
+        identifier: "id-file".to_string(),
+        name: "f.bin".to_string(),
+        size: 789,
+        md5: "m3".to_string(),
+        uri: "tos-cn/file1".to_string(),
+        vid: String::new(),
+        width: 0,
+        height: 0,
+        space: "s1".to_string(),
+      },
+    ];
+    let blocks = build_xiaodou_content_blocks("请分析附件", "txt-1", &uploaded);
+    assert_eq!(blocks.len(), 2);
+    assert_eq!(blocks[0]["block_type"], 10052);
+    let atts = blocks[0]["content"]["attachment_block"]["attachments"]
+      .as_array()
+      .unwrap();
+    assert_eq!(atts.len(), 3);
+    assert_eq!(atts[0]["type"], 1);
+    assert_eq!(atts[0]["image"]["uri"], "tos-cn/img1");
+    assert_eq!(atts[0]["image"]["image_ori"]["width"], 320);
+    assert_eq!(atts[0]["image"]["image_ori"]["height"], 240);
+    assert_eq!(atts[1]["type"], 2);
+    assert_eq!(atts[1]["media"]["media_type"], 2);
+    assert_eq!(atts[1]["media"]["vid"], "v0200fg1");
+    assert_eq!(atts[1]["media"]["resource_uri"], "tos-cn/vid1");
+    assert_eq!(atts[2]["type"], 3);
+    assert_eq!(atts[2]["file"]["uri"], "tos-cn/file1");
+    assert_eq!(blocks[1]["block_type"], 10000);
+    assert_eq!(blocks[1]["content"]["text_block"]["text"], "请分析附件");
   }
 }
