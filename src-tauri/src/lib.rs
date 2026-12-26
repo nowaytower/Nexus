@@ -92,6 +92,9 @@ async fn add_account(
   proxy_pool_id: Option<String>,
   proxy_pool_node_id: Option<String>,
   proxy_via_relay: Option<bool>,
+  proxy_relay_url: Option<String>,
+  proxy_skip_system_proxy: Option<bool>,
+  group_name: Option<String>,
 ) -> Result<ManagerSnapshot, String> {
   mgr
     .add_account(
@@ -104,6 +107,9 @@ async fn add_account(
       proxy_pool_id.as_deref(),
       proxy_pool_node_id.as_deref(),
       proxy_via_relay,
+      proxy_relay_url.as_deref(),
+      proxy_skip_system_proxy,
+      group_name.as_deref(),
     )
     .await
 }
@@ -121,6 +127,9 @@ async fn rename_account(
   proxy_pool_id: Option<String>,
   proxy_pool_node_id: Option<String>,
   proxy_via_relay: Option<bool>,
+  proxy_relay_url: Option<String>,
+  proxy_skip_system_proxy: Option<bool>,
+  group_name: Option<String>,
 ) -> Result<ManagerSnapshot, String> {
   mgr
     .update_account_settings(
@@ -133,6 +142,9 @@ async fn rename_account(
       proxy_pool_id.as_deref(),
       proxy_pool_node_id.as_deref(),
       proxy_via_relay,
+      proxy_relay_url.as_deref(),
+      proxy_skip_system_proxy,
+      group_name.as_deref(),
     )
     .await
 }
@@ -1122,6 +1134,8 @@ async fn test_account_proxy(
   proxy_pool_id: Option<String>,
   proxy_pool_node_id: Option<String>,
   proxy_via_relay: Option<bool>,
+  proxy_relay_url: Option<String>,
+  proxy_skip_system_proxy: Option<bool>,
 ) -> Result<ProxyTestResult, String> {
   if webview.label() != "manager" {
     return Err("仅账号管理页可以测试代理连接".to_string());
@@ -1135,6 +1149,8 @@ async fn test_account_proxy(
       proxy_pool_id.as_deref(),
       proxy_pool_node_id.as_deref(),
       proxy_via_relay,
+      proxy_relay_url.as_deref(),
+      proxy_skip_system_proxy,
     )
     .await
 }
@@ -1196,6 +1212,7 @@ async fn save_proxy_pool(
   bypass_tun: Option<bool>,
   dynamic_rotating: Option<bool>,
   enable_ipv6: Option<bool>,
+  account_node_assignments: Option<Vec<session_manager::ProxyPoolAccountAssignment>>,
 ) -> Result<ManagerSnapshot, String> {
   if webview.label() != "manager" {
     return Err("仅账号管理页可以配置代理池".to_string());
@@ -1214,6 +1231,7 @@ async fn save_proxy_pool(
       bypass_tun.unwrap_or(true),
       dynamic_rotating.unwrap_or(false),
       enable_ipv6,
+      account_node_assignments,
     )
     .await
 }
@@ -2325,6 +2343,7 @@ async fn self_hosted_sync_auth(
   username: String,
   password: String,
   invite_code: Option<String>,
+  turnstile_token: Option<String>,
   sync_passphrase: String,
   is_register: bool,
   sync_realtime_enabled: Option<bool>,
@@ -2339,6 +2358,7 @@ async fn self_hosted_sync_auth(
       username,
       password,
       invite_code,
+      turnstile_token,
       sync_passphrase,
       is_register,
       sync_realtime_enabled.unwrap_or(true),
@@ -2801,6 +2821,7 @@ async fn upsert_external_agent(
   provider_preset: Option<String>,
   supports_vision: Option<bool>,
   enable_computer_use: Option<bool>,
+  avatar_url: Option<String>,
 ) -> Result<ManagerSnapshot, String> {
   if webview.label() != "manager" {
     return Err("仅账号管理页可以管理 API / CLI 成员".to_string());
@@ -2819,6 +2840,7 @@ async fn upsert_external_agent(
       provider_preset,
       supports_vision,
       enable_computer_use,
+      avatar_url,
     )
     .await?;
   mgr.push_local_host_presence(&app).await;
