@@ -3275,9 +3275,10 @@ let groupStoppingId = "";
 type DesktopChatSortMode = "manual" | "recent";
 function loadDesktopChatSortMode(): DesktopChatSortMode {
   try {
-    return localStorage.getItem(DESKTOP_CHAT_SORT_MODE_KEY) === "manual" ? "manual" : "recent";
+    // 默认固定顺序：新消息/点击都不再让账号在列表里跳来跳去
+    return localStorage.getItem(DESKTOP_CHAT_SORT_MODE_KEY) === "recent" ? "recent" : "manual";
   } catch {
-    return "recent";
+    return "manual";
   }
 }
 function saveDesktopChatSortMode(mode: DesktopChatSortMode): void {
@@ -3302,19 +3303,6 @@ function loadChatLastTouchMap(): Record<string, number> {
   }
 }
 let chatLastTouchMs: Record<string, number> = loadChatLastTouchMap();
-function touchChatActivity(entryId: string, ts = Date.now()): void {
-  if (!entryId || !Number.isFinite(ts) || ts <= 0) return;
-  if ((chatLastTouchMs[entryId] ?? 0) >= ts) return;
-  chatLastTouchMs[entryId] = ts;
-  const entries = Object.entries(chatLastTouchMs);
-  if (entries.length > 200) {
-    entries.sort((a, b) => b[1] - a[1]);
-    chatLastTouchMs = Object.fromEntries(entries.slice(0, 200));
-  }
-  try {
-    localStorage.setItem(CHAT_LAST_TOUCH_MS_KEY, JSON.stringify(chatLastTouchMs));
-  } catch {}
-}
 function latestMessageTimestamp(messages?: Array<{ createdAtMs?: number }>): number {
   if (!messages || messages.length === 0) return 0;
   let maxTs = 0;
@@ -3338,6 +3326,18 @@ function saveDesktopChatOrder(order: string[]): void {
   try {
     localStorage.setItem(DESKTOP_CHAT_ORDER_KEY, JSON.stringify(order));
   } catch {}
+}
+
+/** 固定顺序模式下把新出现的会话补进持久化顺序表，保证顺序完全确定、不随状态刷新变动。 */
+function ensureChatOrderCovers(ids: string[]): void {
+  let changed = false;
+  for (const id of ids) {
+    if (!desktopChatOrder.includes(id)) {
+      desktopChatOrder.push(id);
+      changed = true;
+    }
+  }
+  if (changed) saveDesktopChatOrder(desktopChatOrder);
 }
 
 function collectAllChatEntryIds(state: ManagerSnapshot | null | undefined): string[] {
@@ -5153,6 +5153,9 @@ function renderDesktopChatsTab(state: ManagerSnapshot, query: string): string {
   }
 
   sortChatEntries(entries);
+  if (desktopChatSortMode === "manual") {
+    ensureChatOrderCovers(entries.map((entry) => entry.id));
+  }
 
   const searchHits = q
     ? searchAllMessages(state, query).filter((h) => matchesChatFilterForHit(h, effectiveFilter))
@@ -16722,6 +16725,17 @@ function scheduleRender(): void {
   }, 48);
 }
 
+let lastCommittedRootHtml = "";
+
+/** 只在整页 HTML 真正变化时才重写 #app，避免每次快照都重建整棵 DOM（Windows 卡顿、头像闪刷）。 */
+function commitRootHtml(renderedRootHtml: string): boolean {
+  if (renderedRootHtml === lastCommittedRootHtml) return false;
+  lastCommittedRootHtml = renderedRootHtml;
+  const root = document.querySelector<HTMLElement>("#app");
+  if (root) root.innerHTML = renderedRootHtml;
+  return true;
+}
+
 function render(): void {
   const startedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
   try {
@@ -16867,7 +16881,7 @@ function renderSnapshotToDom(): void {
   if (isMobile) {
     syncDesktopNoticeAutoDismiss(snapshot);
     if (showMobileGroupStage) {
-      root.innerHTML = `
+      const renderedRootHtml = `
         <div class="mobile-shell wx-mobile">
           <div class="lg-blobs lg-blobs-mobile" aria-hidden="true">
             <div class="lg-blob lg-blob-1"></div>
@@ -16880,6 +16894,7 @@ function renderSnapshotToDom(): void {
           ${renderModal(snapshot, provider)}
         </div>
       `;
+      if (!commitRootHtml(renderedRootHtml)) return;
     } else {
       const mobileBodyHtml =
         mobileTab === "messages"
@@ -16887,7 +16902,7 @@ function renderSnapshotToDom(): void {
           : mobileTab === "me"
             ? renderMobileMeTab(snapshot)
             : renderMobileContactsTab(snapshot);
-      root.innerHTML = `
+      const renderedRootHtml = `
         <div class="mobile-shell mobile-im-shell wx-mobile">
           <div class="lg-blobs lg-blobs-mobile" aria-hidden="true">
             <div class="lg-blob lg-blob-1"></div>
@@ -16914,6 +16929,7 @@ function renderSnapshotToDom(): void {
           ${renderModal(snapshot, provider)}
         </div>
       `;
+      if (!commitRootHtml(renderedRootHtml)) return;
     }
   } else {
     syncDesktopNoticeAutoDismiss(snapshot);
@@ -16927,7 +16943,7 @@ function renderSnapshotToDom(): void {
     const splitExtCtx = splitWorkspaceActive && socialExtTab?.renderSplitStage
       ? buildDesktopExtensionContext(snapshot)
       : null;
-    root.innerHTML = `
+    const renderedRootHtml = `
       <div class="desktop-shell wx-desktop ${snapshot.platform === "windows" ? "is-windows" : snapshot.platform === "macos" ? "is-macos" : ""}">
         <div class="lg-blobs" aria-hidden="true">
           <div class="lg-blob lg-blob-1"></div>
@@ -17003,6 +17019,7 @@ function renderSnapshotToDom(): void {
         ${renderModal(snapshot, provider)}
       </div>
     `;
+    if (!commitRootHtml(renderedRootHtml)) return;
     applyDesktopSidebarDom(false);
     syncDesktopLeftPaneWidthToBackend(false);
   }
@@ -17781,11 +17798,6 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
   const openAccountSession = async (targetPid: ProviderId, uuid: string) => {
     if (modal.kind !== "none" || state.conflicts.length > 0) return;
     clearUnreadForTarget(unreadKeyForAccount(targetPid, uuid));
-    touchChatActivity(
-      targetPid === "api" || targetPid === "cli"
-        ? `ext:${uuid}`
-        : `acc:${targetPid}:${uuid}`
-    );
     directTopicsOpen = false;
     if (
       viewMode === "provider" &&
@@ -18627,7 +18639,6 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       if (!ext) return;
       const pid: ProviderId = ext.kind === "openai_api" ? "api" : "cli";
       clearUnreadForTarget(unreadKeyForAccount(pid, ext.id));
-      touchChatActivity(`ext:${ext.id}`);
       directTopicsOpen = false;
       cueStageError = "";
       viewMode = "provider";
@@ -19150,7 +19161,6 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       const gid = row.dataset.selectGroupId;
       if (!gid) return;
       clearUnreadForTarget(unreadKeyForGroup(gid));
-      touchChatActivity(`group:${gid}`);
       if (isMobilePlatform(state.platform)) {
         viewMode = "groups";
         mobileQuickMenuOpen = false;
@@ -28172,6 +28182,7 @@ function renderFatalBootstrapError(error: unknown): void {
   const errText = String(error);
   logClientDiagnostic("ERROR", "bootstrap", errText);
   if (!root) return;
+  lastCommittedRootHtml = "";
   root.innerHTML = `
     <div style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;">
       <div style="max-width:520px;width:100%;background:var(--wx-panel-bg,#fff);border:1px solid var(--wx-border,rgba(0,0,0,0.12));border-radius:14px;padding:22px 24px;box-shadow:0 12px 32px rgba(0,0,0,0.08);">

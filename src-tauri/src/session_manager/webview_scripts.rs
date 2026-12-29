@@ -2759,6 +2759,45 @@ pub(super) const IDENTITY_PROBE_JS: &str = r#"(() => {
       setTimeout(step, 180);
     };
 
+    const normalizeMuseAvatarIdentity = (raw) => {
+      try {
+        const u = new URL(raw, location.href);
+        const host = (u.hostname || '').toLowerCase();
+        if (host !== 'muse.ai' && !host.endsWith('.muse.ai')) return raw;
+        const path = u.pathname || '';
+        const va = '/videos/avatars/';
+        const vi = path.indexOf(va);
+        if (vi >= 0) {
+          const file = path.slice(vi + va.length);
+          if (file && file.indexOf('/') < 0 && file.indexOf('hatch') === 0 && /\.(mp4|webm)$/i.test(file)) {
+            return u.origin + path.slice(0, vi) + '/images/avatars/hatch.jpg';
+          }
+        }
+        const wa = '/workspace/avatars/';
+        const wi = path.indexOf(wa);
+        if (wi >= 0) {
+          const file = path.slice(wi + wa.length);
+          if (file && file.indexOf('/') < 0) {
+            const dot = file.lastIndexOf('.');
+            if (dot > 0) {
+              const ext = file.slice(dot).toLowerCase();
+              if (ext === '.mp4' || ext === '.webm' || ext === '.webp' || ext === '.png' || ext === '.jpg' || ext === '.jpeg') {
+                let base = file.slice(0, dot);
+                const suffixes = ['-working', '-making_something', '-milestone_level_up', '-milestone_achievement', '-waking', '-resume', '-jollybot_resume', '-default'];
+                for (const sfx of suffixes) {
+                  if (base.endsWith(sfx)) { base = base.slice(0, -sfx.length); break; }
+                }
+                return u.origin + path.slice(0, wi) + '/workspace/avatars/' + base + '.webp';
+              }
+            }
+          }
+        }
+        return raw;
+      } catch (_) {
+        return raw;
+      }
+    };
+
     const extractAvatar = () => {
       const avatarNow = Date.now();
       if (window.__maamAvatarData && avatarNow - (window.__maamAvatarCheckedAt || 0) < 120000) {
@@ -2811,6 +2850,13 @@ pub(super) const IDENTITY_PROBE_JS: &str = r#"(() => {
       }
       if (!target) return window.__maamApiAvatar || window.__maamAvatarData || '';
       const rawSrcKey = target.currentSrc || target.src || target.poster || '';
+      // Muse 头像按运行状态分文件（hatch.mp4 / hatch_working.mp4 ...），先把状态地址归一成待机静态头像地址；
+      // 状态切换不算换头像，直接返回 idle 地址交给后端缓存，不再重抓帧刷新头像。
+      const identitySrc = rawSrcKey ? normalizeMuseAvatarIdentity(rawSrcKey) : '';
+      if (identitySrc && identitySrc !== rawSrcKey) {
+        window.__maamAvatarCheckedAt = avatarNow;
+        return identitySrc;
+      }
       const srcKey = rawSrcKey ? ('v3:' + rawSrcKey) : '';
       if (srcKey && window.__maamAvatarKey === srcKey && window.__maamAvatarData) {
         if (target.tagName === 'VIDEO') {
