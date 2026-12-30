@@ -872,6 +872,26 @@ pub(super) fn is_negative_approval_decision(raw: &str) -> bool {
     || clean.contains("不批准")
 }
 
+/// 下发给 Muse 网页注入脚本（muse_auto_approve.js）的配置对象。
+pub(crate) fn muse_auto_config_value(
+  auto_approve: bool,
+  auto_fill: bool,
+  username: &str,
+  password: &str,
+) -> serde_json::Value {
+  serde_json::json!({
+    "autoApprove": auto_approve,
+    "autoFill": auto_fill,
+    "username": username,
+    "password": password,
+    "crossSession": true,
+    "domFallback": true,
+    "stealthDom": true,
+    "decision": "allow_always",
+    "hidePill": true,
+  })
+}
+
 fn pick_protocol_auto_approve_decision(
   provider_id: &ProviderId,
   approval: &DirectApprovalRequest,
@@ -1231,6 +1251,8 @@ pub struct SessionManager {
   quota_refresh_running: AtomicBool,
   minimize_to_tray: AtomicBool,
   pub(crate) auto_approve: AtomicBool,
+  pub(crate) muse_auto_fill: AtomicBool,
+  pub(crate) muse_credential: std::sync::RwLock<(String, String)>,
   ui_zoom_percent: AtomicU16,
   protocol_capture: AtomicBool,
   main_window_focused: AtomicBool,
@@ -1399,6 +1421,11 @@ impl SessionManager {
     #[cfg(desktop)]
     crate::platform::set_prevent_sleep(loaded.store.settings.prevent_sleep);
     let initial_auto_approve = loaded.store.settings.auto_approve;
+    let initial_muse_auto_fill = loaded.store.settings.muse_credential_autofill;
+    let initial_muse_credential = (
+      loaded.store.settings.muse_credential_username.clone(),
+      loaded.store.settings.muse_credential_password.clone(),
+    );
     let initial_ui_zoom = normalize_ui_zoom_percent(loaded.store.settings.ui_zoom_percent);
     let initial_provider = loaded
       .store
@@ -1431,6 +1458,8 @@ impl SessionManager {
       quota_refresh_running: AtomicBool::new(false),
       minimize_to_tray: AtomicBool::new(initial_minimize),
       auto_approve: AtomicBool::new(initial_auto_approve),
+      muse_auto_fill: AtomicBool::new(initial_muse_auto_fill),
+      muse_credential: std::sync::RwLock::new(initial_muse_credential),
       ui_zoom_percent: AtomicU16::new(initial_ui_zoom),
       protocol_capture: AtomicBool::new(false),
       main_window_focused: AtomicBool::new(true),

@@ -915,6 +915,13 @@ pub struct AppSettings {
   pub download_directory: Option<PathBuf>,
   #[serde(default)]
   pub auto_approve: bool,
+  /// Muse 网页自动填密码（凭据卡片自动写入保险库）
+  #[serde(default)]
+  pub muse_credential_autofill: bool,
+  #[serde(default)]
+  pub muse_credential_username: String,
+  #[serde(default)]
+  pub muse_credential_password: String,
   #[serde(default)]
   pub isolate_same_proxy_keep_alive: bool,
   #[serde(default = "default_true")]
@@ -994,6 +1001,9 @@ impl Default for AppSettings {
       ui_zoom_percent: default_ui_zoom_percent(),
       download_directory: None,
       auto_approve: false,
+      muse_credential_autofill: false,
+      muse_credential_username: String::new(),
+      muse_credential_password: String::new(),
       isolate_same_proxy_keep_alive: false,
       shared_ip_warning_enabled: true,
       max_warm_desktop_views: default_max_warm_desktop_views(),
@@ -2598,6 +2608,27 @@ fn migrate_from_value(root: impl std::borrow::Borrow<Value>) -> Result<(Accounts
       .and_then(|v| v.as_bool())
     {
       settings.auto_approve = auto_approve;
+    }
+    if let Some(v) = settings_obj
+      .get("museCredentialAutofill")
+      .or_else(|| settings_obj.get("muse_credential_autofill"))
+      .and_then(|v| v.as_bool())
+    {
+      settings.muse_credential_autofill = v;
+    }
+    if let Some(v) = settings_obj
+      .get("museCredentialUsername")
+      .or_else(|| settings_obj.get("muse_credential_username"))
+      .and_then(|v| v.as_str())
+    {
+      settings.muse_credential_username = v.to_string();
+    }
+    if let Some(v) = settings_obj
+      .get("museCredentialPassword")
+      .or_else(|| settings_obj.get("muse_credential_password"))
+      .and_then(|v| v.as_str())
+    {
+      settings.muse_credential_password = v.to_string();
     }
     if let Some(isolate) = settings_obj
       .get("isolateSameProxyKeepAlive")

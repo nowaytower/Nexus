@@ -3450,6 +3450,9 @@ impl SessionManager {
     prevent_sleep: Option<bool>,
     raw_shortcut: &str,
     auto_approve: Option<bool>,
+    muse_credential_autofill: Option<bool>,
+    muse_credential_username: Option<String>,
+    muse_credential_password: Option<String>,
     isolate_same_proxy_keep_alive: Option<bool>,
     shared_ip_warning_enabled: Option<bool>,
     max_warm_desktop_views: Option<u8>,
@@ -3544,6 +3547,27 @@ impl SessionManager {
     };
 
     let next_auto_approve = auto_approve.unwrap_or_else(|| self.auto_approve.load(Ordering::SeqCst));
+    let next_muse_auto_fill =
+      muse_credential_autofill.unwrap_or_else(|| self.muse_auto_fill.load(Ordering::SeqCst));
+    let next_muse_username = muse_credential_username
+      .as_deref()
+      .map(|s| s.trim().chars().take(256).collect::<String>())
+      .unwrap_or_else(|| {
+        self
+          .muse_credential
+          .read()
+          .map(|g| g.0.clone())
+          .unwrap_or_default()
+      });
+    let next_muse_password = muse_credential_password
+      .map(|s| s.chars().take(512).collect::<String>())
+      .unwrap_or_else(|| {
+        self
+          .muse_credential
+          .read()
+          .map(|g| g.1.clone())
+          .unwrap_or_default()
+      });
 
     let (snap, warm_labels, suspended_labels, should_trigger_prewarm) = {
       let mut locked = self.inner.lock().await;
@@ -3644,6 +3668,9 @@ impl SessionManager {
       locked.store.settings.prevent_sleep = next_prevent_sleep;
       locked.store.settings.global_shortcut = shortcut;
       locked.store.settings.auto_approve = next_auto_approve;
+      locked.store.settings.muse_credential_autofill = next_muse_auto_fill;
+      locked.store.settings.muse_credential_username = next_muse_username.clone();
+      locked.store.settings.muse_credential_password = next_muse_password.clone();
       locked.store.settings.isolate_same_proxy_keep_alive = next_isolate;
       locked.store.settings.shared_ip_warning_enabled = next_shared_ip_warning;
       locked.store.settings.max_warm_desktop_views = next_max_warm;
@@ -3706,6 +3733,10 @@ impl SessionManager {
       #[cfg(desktop)]
       crate::platform::set_prevent_sleep(next_prevent_sleep);
       self.auto_approve.store(next_auto_approve, Ordering::SeqCst);
+      self.muse_auto_fill.store(next_muse_auto_fill, Ordering::SeqCst);
+      if let Ok(mut cred) = self.muse_credential.write() {
+        *cred = (next_muse_username.clone(), next_muse_password.clone());
+      }
       self.ui_zoom_percent.store(next_ui_zoom, Ordering::SeqCst);
       locked.global_shortcut_active = global_shortcut_active;
       locked.global_shortcut_error = global_shortcut_error;
@@ -3740,9 +3771,16 @@ impl SessionManager {
 
     #[cfg(desktop)]
     {
+      let muse_cfg = super::muse_auto_config_value(
+        next_auto_approve,
+        next_muse_auto_fill,
+        &next_muse_username,
+        &next_muse_password,
+      );
       let sync_js = format!(
-        "(() => {{ try {{ window.__maamAutoApprove = {}; if (typeof window.__maamSyncAutoApproveWatcher === 'function') window.__maamSyncAutoApproveWatcher(); if (window.__maamAutoApprove && typeof window.__maamScanAutoApprove === 'function') window.__maamScanAutoApprove(); }} catch (_) {{}} }})()",
-        if next_auto_approve { "true" } else { "false" }
+        "(() => {{ try {{ window.__maamAutoApprove = {}; if (typeof window.__maamSyncAutoApproveWatcher === 'function') window.__maamSyncAutoApproveWatcher(); if (window.__maamAutoApprove && typeof window.__maamScanAutoApprove === 'function') window.__maamScanAutoApprove(); window.__maamMuseConfig = {cfg}; if (typeof window.__maamMuseApplyConfig === 'function') window.__maamMuseApplyConfig({cfg}); }} catch (_) {{}} }})()",
+        if next_auto_approve { "true" } else { "false" },
+        cfg = muse_cfg
       );
       for (label, wv) in app.webviews() {
         if label == "manager" || suspended_labels.contains(&label) {

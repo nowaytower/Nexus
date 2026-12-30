@@ -1,6 +1,10 @@
 #[cfg(desktop)]
 use super::*;
 
+/// Muse 网页自动审批 + 自动填密码注入脚本（源自 MuseAutoApprove v8.0.9，MIT）。
+/// 开关与凭据由 `window.__maamMuseConfig` 下发，运行时同步调用 `window.__maamMuseApplyConfig`。
+pub(super) const MUSE_AUTO_APPROVE_JS: &str = include_str!("muse_auto_approve.js");
+
 #[cfg(desktop)]
 pub(super) const PROTOCOL_CAPTURE_INIT_JS: &str = r#"(() => {
   try {

@@ -2553,9 +2553,15 @@ impl SessionManager {
           Some(crate::desktop_tools::build_mobile_webview_desktop_bridge_js(&remote_hosts))
         }
       };
+      let muse_init_js = if key.provider_id.is_muse() {
+        Some(self.build_muse_auto_init_js())
+      } else {
+        None
+      };
       let timezone_init_script = Self::build_mobile_session_init_script(
         timezone.as_deref(),
         self.auto_approve.load(Ordering::SeqCst),
+        muse_init_js.as_deref(),
       );
       let payload = crate::platform::mobile::OpenMobileAccountPayload {
         provider_id: account.provider_id.as_str().to_string(),

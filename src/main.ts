@@ -600,6 +600,9 @@ type ModalMode =
       diagError?: string | null;
       globalShortcut: string;
       autoApprove: boolean;
+      museCredentialAutofill: boolean;
+      museCredentialUsername: string;
+      museCredentialPassword: string;
       isolateSameProxyKeepAlive: boolean;
       maxWarmDesktopViews: number;
       idleReclaimMins: number;
@@ -9513,6 +9516,23 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
         <input id="modal-auto-approve-checkbox" class="setting-checkbox" type="checkbox" ${modal.autoApprove ? "checked" : ""} ${saving ? "disabled" : ""} />
       </label>
       <div class="modal-hint">${isMobile ? t("开启后，单聊/群聊协议模式的工具授权请求将自动允许，并跳过删除/退出/支付等高危操作。") : t("开启后，单聊/群聊协议模式与保活网页的工具授权请求将自动允许，并跳过删除/退出/支付等高危操作。")}</div>
+      <label class="setting-row" for="modal-muse-credential-autofill-checkbox">
+        <span class="setting-label">${tHtml("自动填密码（Muse 凭据卡片）")}</span>
+        <input id="modal-muse-credential-autofill-checkbox" class="setting-checkbox" type="checkbox" ${modal.museCredentialAutofill ? "checked" : ""} ${saving ? "disabled" : ""} />
+      </label>
+      <div class="modal-hint">${tHtml("开启后，Muse 网页上的凭据卡片会自动填入下方账号密码并写入保险库；仅对 Muse 账号网页生效。")}</div>
+      <div class="setting-field">
+        <div class="setting-field-head">
+          <label class="modal-desc" for="modal-muse-credential-username">${tHtml("自动填密码账号")}</label>
+        </div>
+        <input id="modal-muse-credential-username" class="modal-input" maxlength="256" placeholder="${tHtml("通用登录账号 / 邮箱")}" value="${escapeHtml(modal.museCredentialUsername)}" autocomplete="off" spellcheck="false" ${saving ? "disabled" : ""} />
+      </div>
+      <div class="setting-field">
+        <div class="setting-field-head">
+          <label class="modal-desc" for="modal-muse-credential-password">${tHtml("自动填密码密码")}</label>
+        </div>
+        <input id="modal-muse-credential-password" class="modal-input" type="password" maxlength="512" placeholder="${tHtml("通用登录密码")}" value="${escapeHtml(modal.museCredentialPassword)}" autocomplete="off" spellcheck="false" ${saving ? "disabled" : ""} />
+      </div>
       <label class="setting-row" for="modal-protocol-transport-checkbox">
         <span class="setting-label">${tHtml("启用协议直连加速（Hark / Muse / Cue / 小豆，失败自动回退 WebView）")}</span>
         <input id="modal-protocol-transport-checkbox" class="setting-checkbox" type="checkbox" ${modal.enableProtocolTransport ? "checked" : ""} ${saving ? "disabled" : ""} />
@@ -20539,6 +20559,9 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       diagError: null,
       globalShortcut: state.settings.globalShortcut,
       autoApprove: Boolean(state.settings.autoApprove),
+      museCredentialAutofill: Boolean(state.settings.museCredentialAutofill),
+      museCredentialUsername: state.settings.museCredentialUsername ?? "",
+      museCredentialPassword: state.settings.museCredentialPassword ?? "",
       isolateSameProxyKeepAlive: Boolean(state.settings.isolateSameProxyKeepAlive),
       maxWarmDesktopViews: Math.max(
         2,
@@ -24671,6 +24694,21 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       modal.autoApprove = (ev.currentTarget as HTMLInputElement).checked;
     }
   });
+  document.querySelector<HTMLInputElement>("#modal-muse-credential-autofill-checkbox")?.addEventListener("change", (ev) => {
+    if (modal.kind === "settings") {
+      modal.museCredentialAutofill = (ev.currentTarget as HTMLInputElement).checked;
+    }
+  });
+  document.querySelector<HTMLInputElement>("#modal-muse-credential-username")?.addEventListener("input", (ev) => {
+    if (modal.kind === "settings") {
+      modal.museCredentialUsername = (ev.currentTarget as HTMLInputElement).value;
+    }
+  });
+  document.querySelector<HTMLInputElement>("#modal-muse-credential-password")?.addEventListener("input", (ev) => {
+    if (modal.kind === "settings") {
+      modal.museCredentialPassword = (ev.currentTarget as HTMLInputElement).value;
+    }
+  });
   document.querySelector<HTMLSelectElement>("#modal-translation-engine")?.addEventListener("change", (ev) => {
     if (modal.kind === "settings") {
       modal.translationEngine = (ev.currentTarget as HTMLSelectElement).value;
@@ -26968,6 +27006,9 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
           preventSleep: currentModal.preventSleep,
           globalShortcut: currentModal.globalShortcut.trim(),
           autoApprove: currentModal.autoApprove,
+          museCredentialAutofill: currentModal.museCredentialAutofill,
+          museCredentialUsername: currentModal.museCredentialUsername.trim(),
+          museCredentialPassword: currentModal.museCredentialPassword,
           isolateSameProxyKeepAlive: currentModal.isolateSameProxyKeepAlive,
           maxWarmDesktopViews: currentModal.maxWarmDesktopViews,
           idleReclaimMins: currentModal.idleReclaimMins,

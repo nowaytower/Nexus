@@ -2033,6 +2033,19 @@ impl SessionManager {
     }
   }
 
+  /// Muse 账号 WebView 的初始化脚本：先下发配置对象，再注入自动审批 + 自动填密码脚本。
+  pub(super) fn build_muse_auto_init_js(&self) -> String {
+    let auto_approve = self.auto_approve.load(Ordering::SeqCst);
+    let auto_fill = self.muse_auto_fill.load(Ordering::SeqCst);
+    let (username, password) = self
+      .muse_credential
+      .read()
+      .map(|g| (g.0.clone(), g.1.clone()))
+      .unwrap_or_default();
+    let cfg = super::muse_auto_config_value(auto_approve, auto_fill, &username, &password);
+    format!("window.__maamMuseConfig = {cfg};\n{MUSE_AUTO_APPROVE_JS}")
+  }
+
   #[cfg(desktop)]
   #[allow(clippy::too_many_arguments)]
   pub(super) fn build_desktop_account_webview(
@@ -2179,6 +2192,10 @@ impl SessionManager {
           }, true);
         })();"#,
         );
+    }
+
+    if key_for_load.provider_id.is_muse() {
+      builder = builder.initialization_script(self.build_muse_auto_init_js());
     }
 
     let timezone_js = timezone.map(platform::build_timezone_override_init_js);
@@ -2359,7 +2376,7 @@ impl SessionManager {
           "false"
         }
       );
-      let popup_builder = tauri::WebviewWindowBuilder::new(
+      let mut popup_builder = tauri::WebviewWindowBuilder::new(
         &app_for_popup,
         &popup_label,
         tauri::WebviewUrl::External("about:blank".parse().expect("valid blank url")),
@@ -2371,6 +2388,9 @@ impl SessionManager {
         "__MAAM_AUTO_APPROVE_WATCHER__",
         WEBVIEW_AUTO_APPROVE_WATCHER_JS,
       ));
+      if key_for_popup.provider_id.is_muse() {
+        popup_builder = popup_builder.initialization_script(mgr_for_popup.build_muse_auto_init_js());
+      }
       let popup_builder = if let Some(ref tz_script) = popup_tz_js {
         popup_builder.initialization_script(tz_script)
       } else {
@@ -3894,15 +3914,26 @@ impl SessionManager {
   }
 
   #[cfg(mobile)]
-  pub(super) fn build_mobile_session_init_script(timezone: Option<&str>, auto_approve: bool) -> Option<String> {
+  pub(super) fn build_mobile_session_init_script(
+    timezone: Option<&str>,
+    auto_approve: bool,
+    muse_init_js: Option<&str>,
+  ) -> Option<String> {
     let flag = if auto_approve { "true" } else { "false" };
     let approve_js = format!(
       "(() => {{\n  if (window !== window.top) return;\n  window.__maamAutoApprove = {flag};\n{WEBVIEW_AUTO_APPROVE_WATCHER_JS}\n  if (window.__maamAutoApprove === true && typeof window.__maamScanAutoApprove === 'function') {{\n    window.__maamScanAutoApprove();\n  }}\n}})();"
     );
-    match timezone.map(platform::build_timezone_override_init_js) {
-      Some(tz_js) if !tz_js.trim().is_empty() => Some(format!("{tz_js}\n{approve_js}")),
-      _ => Some(approve_js),
+    let mut parts: Vec<String> = Vec::new();
+    if let Some(tz_js) = timezone.map(platform::build_timezone_override_init_js) {
+      if !tz_js.trim().is_empty() {
+        parts.push(tz_js);
+      }
     }
+    parts.push(approve_js);
+    if let Some(muse_js) = muse_init_js {
+      parts.push(muse_js.to_string());
+    }
+    Some(parts.join("\n"))
   }
 
   #[cfg(mobile)]
@@ -3979,9 +4010,15 @@ impl SessionManager {
       (spec, target_entry_url, resolved_mobile_proxy, desktop_bridge_script)
     };
 
+    let muse_init_js = if account.provider_id.is_muse() {
+      Some(self.build_muse_auto_init_js())
+    } else {
+      None
+    };
     let timezone_init_script = Self::build_mobile_session_init_script(
       account.timezone.as_deref(),
       self.auto_approve.load(Ordering::SeqCst),
+      muse_init_js.as_deref(),
     );
     let payload = crate::platform::mobile::OpenMobileAccountPayload {
       provider_id: account.provider_id.as_str().to_string(),

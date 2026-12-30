@@ -320,6 +320,9 @@ export interface AppSettings {
   preventSleep?: boolean;
   globalShortcut: string;
   autoApprove: boolean;
+  museCredentialAutofill?: boolean;
+  museCredentialUsername?: string;
+  museCredentialPassword?: string;
   isolateSameProxyKeepAlive: boolean;
   maxWarmDesktopViews?: number;
   idleReclaimMins?: number;
